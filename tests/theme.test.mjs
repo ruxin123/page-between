@@ -35,13 +35,25 @@ for (const theme of ["paper", "sage", "blue", "night"]) {
     new RegExp(`body\\[data-theme="${theme}"\\]\\s*\\{([^}]+)\\}`),
   );
   const tokens = { ...base, ...(override ? declarations(override[1]) : {}) };
+  function color(name) {
+    const seen = new Set();
+    while (!seen.has(name)) {
+      seen.add(name);
+      const value = tokens[name];
+      assert.ok(value, `${theme}: missing color token ${name}.`);
+      const alias = value.match(/^var\((--[\w-]+)\)$/);
+      if (!alias) return value;
+      name = alias[1];
+    }
+    assert.fail(`${theme}: circular color token ${name}.`);
+  }
   assert.ok(
-    contrast(tokens["--ink"], tokens["--paper"]) >= 7,
+    contrast(color("--ink"), color("--paper")) >= 7,
     `${theme}: reading text meets AAA contrast.`,
   );
   for (const surface of ["--bg", "--surface", "--paper", "--rail"])
     assert.ok(
-      contrast(tokens["--secondary"], tokens[surface]) >= 4.5,
+      contrast(color("--secondary"), color(surface)) >= 4.5,
       `${theme}: secondary text on ${surface} meets AA contrast.`,
     );
 }

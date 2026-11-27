@@ -9,7 +9,73 @@ enum MobilePalette {
             ? UIColor(red: 0.66, green: 0.78, blue: 0.67, alpha: 1)
             : UIColor(red: 0.24, green: 0.36, blue: 0.29, alpha: 1)
     })
+    static let canvas = Color(UIColor { trait in
+        trait.userInterfaceStyle == .dark
+            ? UIColor(red: 0.055, green: 0.082, blue: 0.071, alpha: 1)
+            : UIColor(red: 0.965, green: 0.961, blue: 0.941, alpha: 1)
+    })
+    static let field = Color(UIColor { trait in
+        trait.userInterfaceStyle == .dark
+            ? UIColor(red: 0.12, green: 0.17, blue: 0.14, alpha: 1)
+            : UIColor(red: 0.941, green: 0.937, blue: 0.918, alpha: 1)
+    })
+    static let controlRadius: CGFloat = 8
     static let note = Color(red: 0.67, green: 0.52, blue: 0.37)
+}
+
+extension View {
+    func readerFormCanvas() -> some View {
+        scrollContentBackground(.hidden)
+            .background(MobilePalette.canvas.ignoresSafeArea())
+            .tint(MobilePalette.accent)
+    }
+
+    func readerFormControl(focused: Bool = false) -> some View {
+        let shape = RoundedRectangle(cornerRadius: MobilePalette.controlRadius)
+        return padding(.horizontal, 12)
+            .padding(.vertical, 5)
+            .frame(minHeight: 44)
+            .background(MobilePalette.field, in: shape)
+            .overlay(shape.strokeBorder(focused ? MobilePalette.accent : Color.primary.opacity(0.14)))
+    }
+}
+
+struct ReaderFormPicker<Value: Hashable>: View {
+    let title: String
+    @Binding var selection: Value
+    let options: [(Value, String)]
+
+    init(_ title: String, selection: Binding<Value>, options: [(Value, String)]) {
+        self.title = title
+        _selection = selection
+        self.options = options
+    }
+
+    var body: some View {
+        let value = options.first { $0.0 == selection }?.1 ?? ""
+        LabeledContent {
+            Menu {
+                Picker(title, selection: $selection) {
+                    ForEach(options.indices, id: \.self) { index in
+                        Text(options[index].1).tag(options[index].0)
+                    }
+                }
+            } label: {
+                HStack(spacing: 8) {
+                    Text(value).lineLimit(1)
+                    Image(systemName: "chevron.down").font(.caption).foregroundStyle(.secondary)
+                }
+                .font(.subheadline)
+                .foregroundStyle(.primary)
+                .readerFormControl()
+            }
+            .menuIndicator(.hidden)
+            .accessibilityLabel(title)
+            .accessibilityValue(value)
+        } label: {
+            Text(title)
+        }
+    }
 }
 
 struct LibraryScreen: View {

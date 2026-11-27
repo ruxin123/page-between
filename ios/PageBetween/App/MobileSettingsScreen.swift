@@ -19,19 +19,20 @@ struct MobileSettingsScreen: View {
                     prompt($services.ai)
                 }
                 Section("划词翻译") {
-                    Picker("默认服务", selection: $services.provider) { Text("Google").tag("google"); Text("AI").tag("ai") }
+                    ReaderFormPicker("默认服务", selection: $services.provider, options: [("google", "Google"), ("ai", "AI")])
                     Toggle("单独配置翻译模型", isOn: $services.separateTranslation)
                     if services.separateTranslation { profile($services.translation, key: $translationKey, service: "translation") }
                     if services.provider == "ai" { prompt($services.translation) }
                 }
                 Section("MinerU") {
-                    TextField("解析服务地址", text: $services.mineru.baseURL).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-                    SecureField("MinerU Token", text: $mineruKey).textInputAutocapitalization(.never).autocorrectionDisabled()
-                    Picker("解析模型", selection: $services.mineru.model) { Text("VLM").tag("vlm"); Text("Pipeline").tag("pipeline") }
-                    Picker("文档语言", selection: $services.mineru.language) { Text("中文").tag("ch"); Text("英文").tag("en"); Text("自动").tag("auto") }
+                    TextField("解析服务地址", text: $services.mineru.baseURL).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled().readerFormControl()
+                    SecureField("MinerU Token", text: $mineruKey).textInputAutocapitalization(.never).autocorrectionDisabled().readerFormControl()
+                    ReaderFormPicker("解析模型", selection: $services.mineru.model, options: [("vlm", "VLM"), ("pipeline", "Pipeline")])
+                    ReaderFormPicker("文档语言", selection: $services.mineru.language, options: [("ch", "中文"), ("en", "英文"), ("auto", "自动")])
                 }
                 Section { LabeledContent("版本", value: "0.1.0") }
             }
+            .readerFormCanvas()
             .navigationTitle("设置").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }; ToolbarItem(placement: .confirmationAction) { Button("保存") { do { try services.save(aiKey: aiKey, translationKey: translationKey, mineruKey: mineruKey); dismiss() } catch { self.error = error.localizedDescription } } } }
             .alert("操作未完成", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) { Button("好") { error = nil } } message: { Text(error ?? "") }
@@ -46,14 +47,14 @@ struct MobileSettingsScreen: View {
     }
     private func prompt(_ value: Binding<ServiceProfile>) -> some View {
         DisclosureGroup("自定义提示词") {
-            TextField("回答或翻译偏好", text: Binding(get: { value.wrappedValue.customPrompt ?? "" }, set: { value.wrappedValue.customPrompt = $0 }), axis: .vertical).lineLimit(3...8)
+            TextField("回答或翻译偏好", text: Binding(get: { value.wrappedValue.customPrompt ?? "" }, set: { value.wrappedValue.customPrompt = $0 }), axis: .vertical).lineLimit(3...8).readerFormControl()
         }
     }
     private func profile(_ value: Binding<ServiceProfile>, key: Binding<String>, service: String) -> some View {
         Group {
-            TextField("API 地址", text: value.baseURL).keyboardType(.URL)
-            TextField("模型名称", text: value.model)
-            SecureField("API Key", text: key)
+            TextField("API 地址", text: value.baseURL).keyboardType(.URL).readerFormControl()
+            TextField("模型名称", text: value.model).readerFormControl()
+            SecureField("API Key", text: key).readerFormControl()
             Button(loadingModels.contains(service) ? "读取中…" : "读取模型") {
                 loadingModels.insert(service)
                 Task {
@@ -68,10 +69,10 @@ struct MobileSettingsScreen: View {
                 }
             }.disabled(loadingModels.contains(service))
             if let found = models[service], !found.isEmpty {
-                Picker("选择模型", selection: value.model) {
-                    Text(found.contains(value.wrappedValue.model) ? value.wrappedValue.model : "手动填写").tag(value.wrappedValue.model)
-                    ForEach(found.filter { $0 != value.wrappedValue.model }, id: \.self) { Text($0).tag($0) }
-                }
+                let current = value.wrappedValue.model
+                let options = [(current, found.contains(current) ? current : "手动填写")]
+                    + found.filter { $0 != current }.map { ($0, $0) }
+                ReaderFormPicker("选择模型", selection: value.model, options: options)
             }
         }.textInputAutocapitalization(.never).autocorrectionDisabled()
         .onChange(of: value.wrappedValue.baseURL) { models[service] = nil }
@@ -89,16 +90,16 @@ private struct ReadingDefaultsForm: View {
 
     var body: some View {
         Form {
-            Picker("文字阅读", selection: $textScroll) { Text("左右翻页").tag(false); Text("连续滚动").tag(true) }
-            Picker("PDF 阅读", selection: $pdfScroll) { Text("单页翻阅").tag(false); Text("连续滚动").tag(true) }
-            Picker("纸张", selection: $theme) { Text("纸白").tag("paper"); Text("暖纸").tag("sepia"); Text("夜间").tag("night") }
-            Picker("字体", selection: $fontFamily) { Text("原书").tag(""); Text("宋体").tag("Songti SC"); Text("苹方").tag("PingFang SC"); Text("Georgia").tag("Georgia") }
+            ReaderFormPicker("文字阅读", selection: $textScroll, options: [(false, "左右翻页"), (true, "连续滚动")])
+            ReaderFormPicker("PDF 阅读", selection: $pdfScroll, options: [(false, "单页翻阅"), (true, "连续滚动")])
+            ReaderFormPicker("纸张", selection: $theme, options: [("paper", "纸白"), ("sepia", "暖纸"), ("night", "夜间")])
+            ReaderFormPicker("字体", selection: $fontFamily, options: [("", "原书"), ("Songti SC", "宋体"), ("PingFang SC", "苹方"), ("Georgia", "Georgia")])
             LabeledContent("字号", value: "\(Int(fontScale))%")
             Slider(value: $fontScale, in: 70...200, step: 10).accessibilityLabel("字号")
             LabeledContent("行距", value: lineHeight.formatted(.number.precision(.fractionLength(2))))
             Slider(value: $lineHeight, in: 1.4...2.2, step: 0.05).accessibilityLabel("行距")
             LabeledContent("页边距", value: pageMargins.formatted(.number.precision(.fractionLength(1))))
             Slider(value: $pageMargins, in: 0.5...2, step: 0.1).accessibilityLabel("页边距")
-        }.navigationTitle("全局阅读默认")
+        }.readerFormCanvas().navigationTitle("全局阅读默认")
     }
 }

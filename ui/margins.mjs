@@ -1,4 +1,4 @@
-import { escapeHTML as esc, icon } from "./shared.mjs";
+import { escapeHTML as esc, icon, refreshDropdown } from "./shared.mjs";
 import { saveMargin } from "./saved-excerpts.mjs";
 import { downloadFile } from "./export.mjs";
 import { enablePanelDragging } from "./tutor.mjs";
@@ -85,6 +85,7 @@ export function createMargins({ api, post, toast, openSource, layout, canDock, i
       chapterPicker.disabled = !chapters.size;
       typePicker.disabled = !items.length;
       if (chapters.has(chapter)) chapterPicker.value = chapter;
+      refreshDropdown(chapterPicker);
       status("");
       draw();
       if (restoreRetryFocus()) ($("[data-list] button") || $("[data-close]")).focus();
@@ -211,6 +212,8 @@ export function createMargins({ api, post, toast, openSource, layout, canDock, i
     $('[data-export="pdf"]').hidden = book.type !== "pdf";
     $("[data-undo]").hidden = true;
     $("[data-type]").value = type;
+    refreshDropdown($("[data-type]"));
+    refreshDropdown($("[data-chapter]"));
     if (!dialog.open) {
       trigger = document.activeElement;
       docked = canDock();

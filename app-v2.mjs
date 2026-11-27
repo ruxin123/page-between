@@ -7,7 +7,7 @@ import {
   textChapterIndex,
   sliceText,
 } from "/core.mjs";
-import { escapeHTML, icon } from "/ui/shared.mjs";
+import { escapeHTML, icon, installDropdowns, focusDropdown } from "/ui/shared.mjs";
 import { createLibraryView, filterBooks, resumableBook } from "/ui/library.mjs";
 import { typographyPresets, selectedTypography, readingPreferences } from "/ui/reading-preferences.mjs";
 import { createFolders, inFolder } from "/ui/folders.mjs";
@@ -53,6 +53,7 @@ import { createComparison, transientStatePatch } from "/ui/comparison.mjs";
 
 pdfjs.GlobalWorkerOptions.workerSrc = "/assets/vendor/pdf.worker.mjs";
 const $ = (id) => document.getElementById(id);
+installDropdowns(document.body);
 document
   .querySelectorAll("[data-icon]")
   .forEach((element) => (element.innerHTML = icon(element.dataset.icon)));
@@ -161,8 +162,9 @@ async function api(path, options = {}) {
   }
   return data;
 }
-function post(path, value) {
+function post(path, value, options = {}) {
   return api(path, {
+    ...options,
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(value),
@@ -257,7 +259,7 @@ const bookSearch = createBookSearch({
   toast,
   getContext: () =>
     current && readerReady
-      ? { book: current.id, type: current.type, position: makePosition() }
+      ? { book: current.id, shelf: current.shelf, position: makePosition() }
       : null,
   openSource: (book, position) => {
     if (current?.id === book) navigate(position.index, position);
@@ -303,7 +305,14 @@ const margins = createMargins({
   },
 });
 const libraryView = createLibraryView(document);
-const folderView = createFolders({ post, refresh: refreshLibrary, changed: renderLibrary });
+const folderView = createFolders({
+  post,
+  toast,
+  changed(nextFolders) {
+    if (nextFolders) folders = nextFolders;
+    renderLibrary();
+  },
+});
 function postState(patch) {
   if (reference) {
     patch = transientStatePatch(patch);
@@ -3315,9 +3324,10 @@ function showRoute(sourcePosition) {
     const id = palm || reference
       ? query.get("book") || current?.id || books[0]?.id
       : requested[1];
+    const chapter = !palm && !reference && /^\d{1,5}$/.test(requested[2] || "") ? Number(requested[2]) : 0;
     return readBook(
       id || books[0]?.id,
-      sourcePosition?.index ? sourcePosition : undefined,
+      sourcePosition?.index ? sourcePosition : chapter ? { index: chapter, top: 0 } : undefined,
     );
   } else {
     document.title =
@@ -3426,7 +3436,7 @@ function renderImportFiles() {
   $("import-files").innerHTML = importFiles
     .map(
       (item, index) =>
-        `<div class="import-file"><div class="import-file-name"><strong>${escapeHTML(item.file.name)}</strong><small>${(item.file.size / 1024 / 1024).toFixed(1)} MB</small><select aria-label="${escapeHTML(item.file.name)}的书籍类别" data-file-shelf="${index}"><option ${item.shelf === "小说" ? "selected" : ""}>小说</option><option ${item.shelf === "学习" ? "selected" : ""}>学习</option></select></div><label class="parse-toggle"><span>文档解析</span><input type="checkbox" data-file-parse="${index}" ${item.parse ? "checked" : ""}></label></div>`,
+        `<div class="import-file"><div class="import-file-name"><strong>${escapeHTML(item.file.name)}</strong><small>${(item.file.size / 1024 / 1024).toFixed(1)} MB</small><select aria-label="${escapeHTML(item.file.name)}的书籍类别" data-file-shelf="${index}"><option ${item.shelf === "小说" ? "selected" : ""}>小说</option><option ${item.shelf === "学习" ? "selected" : ""}>学习</option></select></div><label class="parse-toggle"><span>文档解析</span><input type="checkbox" class="ui-switch" role="switch" data-file-parse="${index}" ${item.parse ? "checked" : ""}></label></div>`,
     )
     .join("");
   updateImportControls();
@@ -3494,10 +3504,17 @@ function openBookOptions(id) {
   editingBook = books.find((book) => book.id === id);
   if (!editingBook) return;
   const book = editingBook;
-  $("book-form").innerHTML =
-    `<label>书名<input id="book-name" type="text" value="${escapeHTML(book.title)}" maxlength="240"></label><label>书籍类别<select id="book-shelf"><option ${book.shelf === "小说" ? "selected" : ""}>小说</option><option ${book.shelf === "学习" ? "selected" : ""}>学习</option></select></label><label class="parse-toggle"><span>文档解析</span><input id="book-parse" type="checkbox" ${book.parseEnabled ? "checked" : ""}></label>${book.type === "pdf" ? `<label>PDF 页码偏移<input id="book-offset" type="number" value="${book.pageOffset ?? ""}" placeholder="自动" title="PDF 页序减去印刷页码。例如印刷第 3 页在 PDF 第 5 页，填写 2。"></label>` : ""}<div class="book-details">${escapeHTML(book.format)} · ${book.type === "pdf" ? book.pages + " 页" : book.chapters.length + " 章"}</div>`;
+  $("book-details").textContent =
+    `${book.format} · ${book.type === "pdf" ? book.pages + " 页" : book.chapters.length + " 章"}`;
+  $("book-form").innerHTML = `
+    <label class="dialog-field">书名<input id="book-name" type="text" value="${escapeHTML(book.title)}" maxlength="240" autofocus></label>
+    <div class="book-field-pair">
+      <label class="dialog-field">书籍类别<select id="book-shelf"><option ${book.shelf === "小说" ? "selected" : ""}>小说</option><option ${book.shelf === "学习" ? "selected" : ""}>学习</option></select></label>
+      ${folderView.options(book)}
+    </div>
+    ${book.type === "pdf" ? `<label class="dialog-field">PDF 页码偏移<input id="book-offset" type="number" value="${book.pageOffset ?? ""}" placeholder="自动" title="PDF 页序减去印刷页码。例如印刷第 3 页在 PDF 第 5 页，填写 2。"></label>` : ""}
+    <label class="parse-toggle">文档解析<input id="book-parse" type="checkbox" class="ui-switch" role="switch" ${book.parseEnabled ? "checked" : ""}></label>`;
   $("book-save-note").textContent = "";
-  $("book-form").insertAdjacentHTML("beforeend", folderView.options(book));
   $("book-cloud").hidden = book.type !== "pdf";
   $("book-chapters").hidden = book.type !== "txt";
   $("book-dialog").showModal();
@@ -3596,7 +3613,11 @@ async function saveBookOptions() {
     toast("书籍设置已保存。");
     return true;
   } catch (error) {
-    if (editingBook === source) $("book-save-note").textContent = error.message;
+    if (editingBook === source) {
+      const note = $("book-save-note");
+      note.textContent = error.message;
+      note.scrollIntoView({ block: "nearest" });
+    }
     if (!$("book-dialog").open) toast("书籍设置保存失败：" + error.message);
     return false;
   } finally {
@@ -3842,6 +3863,27 @@ function setFocus(value) {
 }
 
 document.addEventListener("click", async (event) => {
+  const update = event.target.closest("[data-update-novel]");
+  if (update) {
+    const book = books.find(item => item.id === update.dataset.updateNovel);
+    if (!book?.sourceRef || update.disabled) return;
+    update.disabled = true;
+    update.textContent = "正在更新…";
+    try {
+      const result = await bookSource.update(book);
+      if (result.count) {
+        const link = update.parentElement.querySelector("[data-new-chapters]");
+        link.href = result.href;
+        link.hidden = false;
+      }
+      toast(result.count ? `已更新 ${result.count} 章` : "已是最新", { kind: "success" });
+      update.textContent = "更新章节";
+    } catch (error) {
+      toast(error.message, { kind: "error" });
+      update.textContent = "重试更新";
+    } finally { update.disabled = false; }
+    return;
+  }
   const typography = event.target.closest("[data-typography]");
   if (typography) {
     const { title, ...changes } = typographyPresets[typography.dataset.typography];
@@ -3931,7 +3973,7 @@ document.addEventListener("click", async (event) => {
         renderSettings();
         await renderCurrent(position);
         settings.inert = false;
-        settings.querySelector("select")?.focus();
+        focusDropdown(settings.querySelector("select"));
       }
     } catch (error) {
       toast(error.message, { kind: "error" });
@@ -4263,7 +4305,7 @@ $("chapter-start").onclick = () => {
 $("knowledge-open").onclick = () => bookSearch.open();
 $("search-selection").onclick = () => {
   if (currentSelection?.text)
-    bookSearch.open(sliceText(currentSelection.text, 0, 6000));
+    bookSearch.open(sliceText(currentSelection.text, 0, 6000), currentSelection.position);
 };
 function tutorContext(selection = null) {
   if (!current || !readerReady) return null;

@@ -12,6 +12,7 @@ import time
 from pathlib import Path
 
 import service_settings
+import fanqie_source
 from paths import CACHE
 from storage import load, save
 
@@ -187,12 +188,16 @@ class MCPClient:
             if not isinstance(value, dict):
                 raise ValueError("书源返回格式无效。")
             if result.get("isError") or value.get("error"):
-                code = value.get("error", {}).get("code", "")
+                failure = value.get("error")
+                code = failure.get("code", "") if isinstance(failure, dict) else ""
                 messages = {"ref_unavailable":"搜索结果已过期，请重新搜索。", "credentials_missing":"请先配置书源账号。",
                             "auth_failed":"书源登录失败，请检查账号密码。", "authentication_failed":"书源登录失败，请检查账号密码。",
                             "quota_exhausted":"书源下载额度已用完。", "provider_unreachable":"无法连接书源，请检查网络。",
-                            "provider_timeout":"书源响应超时，请稍后重试。", "output_refused":"下载目录暂不可用，请检查本机存储。"}
-                raise ValueError(messages.get(code, "书源未完成此操作，请稍后重试或选择其他版本。"))
+                            "provider_timeout":"书源响应超时，请稍后重试。", "output_refused":"下载目录暂不可用，请检查本机存储。",
+                            "not_found":"书源已找不到此版本，请重新搜索。"}
+                if name == "search" and code in {"provider_error", "all_sources_failed"}:
+                    raise ValueError("书源搜索接口暂不可用，请稍后重试。")
+                raise ValueError(messages.get(code, "书源未完成此操作，请稍后重试。"))
             return value
 
 
@@ -202,6 +207,12 @@ atexit.register(CLIENT.close)
 
 def call(payload):
     operation = payload.get("operation")
+    if operation == "search" and payload.get("provider") == "fanqie":
+        return fanqie_source.search(bounded(payload.get("query"), 500), payload.get("cursor"))
+    if operation == "facts" and payload.get("provider") == "fanqie":
+        return fanqie_source.facts(payload.get("refs"))
+    if operation == "discover" and payload.get("provider") == "fanqie":
+        return fanqie_source.discover(payload.get("group", "1"), payload.get("category", ""), payload.get("board", "1"), payload.get("offset", 0))
     if operation == "search":
         if payload.get("cursor"):
             args = {"cursor": bounded(payload["cursor"], 1024)}
@@ -224,9 +235,15 @@ def call(payload):
                 args["formats"] = [fmt]
         return CLIENT.call("search", args)
     if operation == "details":
-        return CLIENT.call("get_book", {"ref": bounded(payload.get("ref"), 1024)})
+        ref = bounded(payload.get("ref"), 1024)
+        if ref.startswith(fanqie_source.PREFIX):
+            return fanqie_source.rated_details(ref)
+        return CLIENT.call("get_book", {"ref": ref})
     if operation == "limits":
         return CLIENT.call("get_limits", {"sources":["zlibrary"], "mode":"live"})
+    if operation == "test":
+        CLIENT.call("search", {"query":"Pride and Prejudice", "sources":["zlibrary"], "limit":1})
+        return {"ok": True}
     raise ValueError("书源操作无效。")
 
 
@@ -236,8 +253,10 @@ def bounded(value, limit):
     return value.strip()
 
 
-def acquire(ref, destination):
+def acquire(ref, destination, *, progress=None, checkpoint=None, previous=None):
     from book_import import SUPPORTED
+    if ref.startswith(fanqie_source.PREFIX):
+        return fanqie_source.acquire(ref, destination, progress or (lambda _done, _total: None), checkpoint=checkpoint, previous=previous)
     detail = CLIENT.call("get_book", {"ref": bounded(ref, 1024)})
     if "." + str(detail.get("format", "")).lower().lstrip(".") not in SUPPORTED:
         raise ValueError("页间暂不支持这个版本的格式，请选择其他版本。")

@@ -28,6 +28,8 @@ from book_import import (
     SUPPORTED,
     defaults,
     import_book,
+    epub_metadata,
+    extract_zip,
     text_metadata,
     flatten_toc,
     url_for,
@@ -46,6 +48,8 @@ from cache_policy import discard_export, prune_exports
 import service_settings
 import mineru_api
 import book_index
+import book_recap
+import book_semantic
 import epub_export
 import library_data
 import library_transfer
@@ -54,9 +58,54 @@ import local_backup
 import chapter_edit
 import book_source
 import book_margins
+import fanqie_source
 
 SOURCE_TASKS = {}
 SOURCE_LOCK = threading.Lock()
+SOURCE_RESUME = {}
+BOOK_ARCHIVES = threading.Lock()
+
+
+def publish_fanqie_update(previous, source):
+    original = path_for(previous["originalUrl"])
+    root = (BOOK_ROOT / previous["id"]).resolve()
+    content = root / "content"
+    with tempfile.TemporaryDirectory(prefix=".fanqie-", dir=BOOK_ROOT) as temporary:
+        staging = Path(temporary).resolve()
+        extract_zip(source, staging / "content")
+        metadata = epub_metadata(staging / "content", published_content=content)
+        old = previous["chapters"]
+        new = metadata["chapters"]
+        if (metadata.get("sourceRef") != previous["sourceRef"] or len(new) <= len(old)
+                or [chapter["url"] for chapter in new[:len(old)]] != [chapter["url"] for chapter in old]):
+            raise ValueError("新目录与当前版本不匹配，暂时无法更新。")
+        # Keep the existing XHTML files and URLs so saved text anchors remain valid.
+        digest = hashlib.sha256(source.read_bytes()).hexdigest()
+        revision = root / f"fanqie-{digest[:24]}.epub"
+        staged_original = staging / "archive.epub"
+        shutil.copyfile(source, staged_original)
+        with BOOK_ARCHIVES, MUTEX:
+            latest = book_for(previous["id"])
+            if not latest or latest.get("sourceHash") != previous.get("sourceHash"):
+                raise ValueError("书库中的版本已变更，请再试一次。")
+            for chapter in new[len(old):]:
+                target = path_for(chapter["url"])
+                target.parent.mkdir(parents=True, exist_ok=True)
+                os.replace(staging / "content" / target.relative_to(content), target)
+            if metadata.get("cover") and not latest.get("cover"):
+                target = path_for(metadata["cover"])
+                os.replace(staging / "content" / target.relative_to(content), target)
+            os.replace(staged_original, revision)
+            updated = update_book(previous["id"], {
+                "chapters": old + new[len(old):], "toc": metadata["toc"], "tocSource": metadata["tocSource"],
+                "cover": latest.get("cover") or metadata.get("cover"), "sourceSerial": metadata.get("sourceSerial"),
+                "originalUrl": url_for(revision), "sourceHash": digest,
+            })
+            try:
+                original.unlink(missing_ok=True)
+            except OSError:
+                pass
+        return updated, len(new) - len(old)
 
 
 def source_download(payload):
@@ -64,17 +113,42 @@ def source_download(payload):
     enabled = payload.get("parse", True)
     if type(enabled) is not bool:
         raise ValueError("解析选项无效。")
+    previous = None
+    update_id = payload.get("book")
+    if update_id is not None:
+        previous = book_for(update_id)
+        if not previous or previous.get("sourceRef") != ref or not ref.startswith(fanqie_source.PREFIX):
+            raise ValueError("找不到可以更新的番茄小说。")
     with SOURCE_LOCK:
         if any(task["status"] in {"downloading", "importing"} for task in SOURCE_TASKS.values()):
             raise ValueError("已有下载正在进行。")
+        if not any(task["ref"] == ref and task.get("bookId") == update_id and task["status"] == "error" for task in SOURCE_TASKS.values()):
+            SOURCE_RESUME.clear()
         SOURCE_TASKS.clear()
         ident = uuid.uuid4().hex
         task = {"id": ident, "ref": ref, "status":"downloading"}
+        if previous:
+            task["bookId"] = update_id
         SOURCE_TASKS[ident] = task
     def run():
         folder = book_source.DOWNLOADS / ident
         try:
-            source = book_source.acquire(ref, folder)
+            def progress(done, total):
+                task["progress"] = {"done": done, "total": total}
+            if previous:
+                source = book_source.acquire(ref, folder, progress=progress, checkpoint=SOURCE_RESUME, previous=path_for(previous["originalUrl"]))
+                task["status"] = "importing"
+                book, added = publish_fanqie_update(previous, source) if source else (previous, 0)
+                SOURCE_RESUME.clear()
+                task.update(status="ready", book=book, updatedChapters=added)
+                return
+            if ref.startswith(fanqie_source.PREFIX):
+                existing = next((book for book in library()["books"] if book.get("sourceRef") == ref), None)
+                if existing:
+                    book = set_book_deleted(existing["id"], False) if existing.get("deletedAt") else existing
+                    task.update(status="ready", book=book, duplicate=True)
+                    return
+            source = book_source.acquire(ref, folder, progress=progress, checkpoint=SOURCE_RESUME)
             if source.suffix.lower() not in SUPPORTED:
                 raise ValueError("页间暂不支持这个下载格式，请选择其他版本。")
             task["status"] = "importing"
@@ -92,6 +166,7 @@ def source_download(payload):
                         save(DATA / "library.json", collection)
                     if book["parseEnabled"]:
                         start_job(book["id"])
+                SOURCE_RESUME.clear()
                 task.update(status="ready", book=book, duplicate=duplicate)
         except (ValueError, OSError) as error:
             task.update(status="error", error=str(error) if isinstance(error, ValueError) else "下载导入未完成，请重试。")
@@ -450,6 +525,7 @@ def build_native():
     outputs = [
         (ROOT / "native/OCR.swift", RUNTIME / "ocr-page"),
         (ROOT / "native/Secrets.swift", RUNTIME / "service-secrets"),
+        (ROOT / "native/SearchEmbedding.swift", RUNTIME / "search-embedding"),
     ]
     palm_bundle = RUNTIME / "页间掌上阅读.app"
     palm_binary = palm_bundle / "Contents/MacOS/page-between-palm"
@@ -616,6 +692,20 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.json(book_source.settings())
             if route.path == "/api/book-source/component":
                 return self.json(dict(book_source.INSTALL))
+            if route.path == "/api/book-source/cover":
+                try:
+                    mime, data = fanqie_source.cover_image(query.get("url", [""])[0])
+                except ValueError:
+                    return self.json({"error": "封面暂不可用。"}, 404)
+                self.send_response(200)
+                self.send_header("Content-Type", mime)
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                try:
+                    self.wfile.write(data)
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
+                return
             if route.path == "/api/book-source/task":
                 ident = query.get("id", [""])[0]
                 with SOURCE_LOCK:
@@ -833,6 +923,12 @@ class Handler(SimpleHTTPRequestHandler):
         if not self.authenticated():
             return self.json({"error": "阅读会话已过期，请重新打开 App。"}, 401)
         route = urlsplit(self.path)
+        if route.path in {"/api/data/backup", "/api/data/transfer/export", "/api/export/epub"}:
+            with BOOK_ARCHIVES:
+                return self.post_route(route)
+        return self.post_route(route)
+
+    def post_route(self, route):
         query = parse_qs(route.query)
         try:
             if route.path == "/api/data/transfer/import":
@@ -1072,6 +1168,23 @@ class Handler(SimpleHTTPRequestHandler):
                         previous_only=payload.get("previousOnly", False),
                     )
                 )
+            if route.path in {"/api/index/related", "/api/index/recap"}:
+                book = book_for(payload.get("book"))
+                if not book:
+                    raise ValueError("找不到这本书。")
+                if route.path.endswith("/recap"):
+                    return self.json(book_recap.recap(book, payload))
+                query = payload.get("query", "")
+                previous = payload.get("previousOnly", True)
+                if not isinstance(query, str) or len(query) > 6000 or type(previous) is not bool:
+                    raise ValueError("检索内容或范围无效。")
+                scope = {"position": payload.get("position"), "previous_only": previous}
+                book_index.search_scope(book, **scope)
+                result = book_semantic.related(book, query.strip(), **scope)
+                if result["available"]:
+                    keyword = book_index.search(book, query, **scope)
+                    result["results"] = book_semantic.fuse(query.strip(), keyword["results"], result["results"])
+                return self.json(result)
             if route.path == "/api/pdf/align":
                 book = book_for(payload.get("book"))
                 page = payload.get("page")
@@ -1462,6 +1575,15 @@ def main():
         except (OSError, ValueError):
             print("演示增强资料暂未更新，已有书库保留。", file=sys.stderr)
     upgrade_pdf_outlines()
+    for book in library()["books"]:
+        chapters = book.get("chapters") or []
+        if not book.get("sourceRef") and chapters and re.search(r"/EPUB/c[0-9]{15,24}\.xhtml$", chapters[0].get("url", "")):
+            try:
+                source, _ = fanqie_source.previous_snapshot(path_for(book["originalUrl"]))
+                if source:
+                    update_book(book["id"], source)
+            except (KeyError, ValueError, OSError):
+                pass
     server = ReaderServer(
         ("127.0.0.1", arguments.port), partial(Handler, directory=str(ROOT))
     )
@@ -1486,7 +1608,8 @@ def main():
         while True:
             try:
                 if not RUNNING and not any(task["status"] in {"downloading", "importing"} for task in list(SOURCE_TASKS.values())):
-                    local_backup.automatic(backup_snapshot)
+                    with BOOK_ARCHIVES:
+                        local_backup.automatic(backup_snapshot)
             except (OSError, ValueError):
                 pass
             time.sleep(60)

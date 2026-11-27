@@ -48,7 +48,7 @@ NAMES = {
 REFERENCE = re.compile(
     r"(?<![A-Za-z])("
     + "|".join(NAMES)
-    + r")\s*([A-Za-z]?\d+(?:[.\-]\d+)*[a-z]?)(?!\d|[.\-]\d)",
+    + r")\s*\(?\s*([A-Za-z]?\d+(?:[.\-]\d+)*[a-z]?)(?!\d|[.\-]\d)\)?",
     re.I,
 )
 
@@ -82,7 +82,7 @@ def fingerprint(book):
     return hashlib.sha256(
         json.dumps(
             [
-                10,
+                11,
                 book.get("sourceHash"),
                 book.get("enhancementRevision"),
                 book.get("enrichmentUrl"),
@@ -326,9 +326,7 @@ def snapshot(book, row):
     }
 
 
-def search(book, query="", *, position=None, previous_only=False, limit=20):
-    if not isinstance(query, str) or len(query) > 6000:
-        raise ValueError("检索文字过长。")
+def search_scope(book, position, previous_only):
     clause, parameters = "1=1", []
     if previous_only:
         if (
@@ -381,6 +379,13 @@ def search(book, query="", *, position=None, previous_only=False, limit=20):
             if type(offset) is not int or not 0 <= offset <= 1000000000:
                 raise ValueError("原文字符位置无效。")
             clause, parameters = "source_end<=?", [offset]
+    return clause, parameters
+
+
+def search(book, query="", *, position=None, previous_only=False, limit=20):
+    if not isinstance(query, str) or len(query) > 6000:
+        raise ValueError("检索文字过长。")
+    clause, parameters = search_scope(book, position, previous_only)
     status = ensure(book)
     with closing(connection(book)) as db:
         candidates = []
@@ -396,14 +401,14 @@ def search(book, query="", *, position=None, previous_only=False, limit=20):
         terms = list(dict.fromkeys(tokens(query)))[:48]
         if terms:
             expression = " OR ".join('"' + term + '"' for term in terms)
-            candidates.extend(
-                db.execute(
-                    "SELECT c.* FROM fulltext f JOIN chunks c ON c.id=f.rowid WHERE fulltext MATCH ? AND "
-                    + clause
-                    + " ORDER BY bm25(fulltext) LIMIT ?",
-                    [expression, *parameters, limit * 3],
-                ).fetchall()
-            )
+            matches = db.execute(
+                "SELECT c.* FROM fulltext f JOIN chunks c ON c.id=f.rowid WHERE fulltext MATCH ? AND "
+                + clause
+                + " ORDER BY bm25(fulltext) LIMIT ?",
+                [expression, *parameters, limit * 3],
+            ).fetchall()
+            exact = unicodedata.normalize("NFKC", query.strip()).casefold()
+            candidates.extend(sorted(matches, key=lambda row: exact not in unicodedata.normalize("NFKC", row["text"]).casefold()))
         elif not query.strip():
             candidates.extend(
                 db.execute(

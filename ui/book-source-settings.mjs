@@ -33,13 +33,8 @@ export function createBookSourceSettings({ api, post, toast }) {
             loading = false;
             await show();
           } else {
-            const response = await post("/api/book-source/query", {
-              operation: "limits",
-            });
-            const source = response.sources?.zlibrary;
-            if (!source?.configured || source.error)
-              throw Error("无法连接书源，请检查账号或网络。");
-            message("连接成功", "success");
+            await post("/api/book-source/query", { operation: "test" });
+            message("搜索可用", "success");
           }
         } catch (error) {
           message(error.message, "error");
@@ -59,7 +54,7 @@ export function createBookSourceSettings({ api, post, toast }) {
       if (config.hasPassword || config.email) {
         const remove = document.createElement("button");
         remove.type = "button";
-        remove.className = "service-reset";
+        remove.className = "danger-button";
         remove.textContent = "退出账号";
         form.querySelector(".service-actions").append(remove);
         remove.onclick = async () => {

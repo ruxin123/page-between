@@ -59,14 +59,11 @@ struct ExcerptsScreen: View {
     var body: some View {
         NavigationStack {
             List {
-                Picker("记录类型", selection: $type) {
-                    ForEach(RecordType.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                }.accessibilityIdentifier("margins.type").onChange(of: type) { chapter = "" }
+                ReaderFormPicker("记录类型", selection: $type, options: RecordType.allCases.map { ($0, $0.rawValue) })
+                    .accessibilityIdentifier("margins.type").onChange(of: type) { chapter = "" }
                 if !records.isEmpty {
-                    Picker("章节", selection: $chapter) {
-                        Text("所有章节").tag("")
-                        ForEach(groups(records).compactMap(\.first)) { Text($0.item.chapter).tag($0.chapterKey) }
-                    }
+                    let options = [("", "所有章节")] + groups(records).compactMap(\.first).map { ($0.chapterKey, $0.item.chapter) }
+                    ReaderFormPicker("章节", selection: $chapter, options: options)
                 }
                 ForEach(groups(visibleRecords).map { RecordGroup(rows: $0) }) { group in
                     Section(group.rows[0].item.chapter) {
@@ -258,7 +255,7 @@ private struct ExcerptDetail: View {
                         Button("返回原文") { dismiss(); openSource() }.buttonStyle(.borderedProminent)
                         if editable {
                             if editing {
-                                TextField("笔记", text: $item.note, axis: .vertical).lineLimit(3...8)
+                                TextField("笔记", text: $item.note, axis: .vertical).lineLimit(3...8).readerFormControl()
                                     .accessibilityIdentifier("excerpt.note").textFieldStyle(.roundedBorder).focused($noteFocused)
                                 Button("保存笔记") { Task { if await save(item) { dismiss() } } }.buttonStyle(.bordered)
                             } else {

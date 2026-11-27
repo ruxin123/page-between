@@ -1,13 +1,13 @@
 // Run only against an isolated demo library. No real account or download is used.
 const assert = require('node:assert/strict');
-const {webkit} = require('playwright');
-const base = process.argv[2];
+const {webkit, chromium} = require('playwright');
+const base = process.argv[2], engine = process.argv[3] || 'webkit';
 (async()=> {
  assert.equal((await (await fetch(base+'/api/formats')).json()).demo, true);
  for (const folder of (await (await fetch(base+'/api/library')).json()).folders || []) {
   if (['原创分类','数学阅读'].includes(folder.name)) await fetch(base+'/api/folders', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({operation:'remove',id:folder.id})});
  }
- const b = await webkit.launch();
+ const b = await {webkit, chromium}[engine].launch();
  try {
   const p = await b.newPage({viewport:{width:1280,height:900}}), errors=[];
   p.on('pageerror',e=>errors.push(e.message));
@@ -15,33 +15,44 @@ const base = process.argv[2];
   const total = await p.locator('.library-book:not([hidden])').count(); assert(total>0);
   const bookId = await p.locator('.library-book [data-read]').first().getAttribute('data-read');
   const create = p.getByRole('button',{name:'新建文件夹',exact:true});
-  const folder = p.locator('.folder-dialog');
-  const name = folder.getByRole('textbox',{name:'名称'});
-  const clearOfActions = () => folder.evaluate(d => {
-   const input = d.querySelector('input'), css = getComputedStyle(input);
-   const outline = parseFloat(css.outlineWidth) + parseFloat(css.outlineOffset);
-   const bounds = input.getBoundingClientRect();
-   return [...d.querySelectorAll('.dialog-footer button')].every(b => b.getBoundingClientRect().top > bounds.bottom + outline);
-  });
+  const navigation = p.locator('#folder-navigation');
+  const name = navigation.getByRole('textbox',{name:'文件夹名称'});
+  const menu = navigation.getByRole('group',{name:'文件夹操作'});
+  const oneFocusRing = input => {
+   const styles = getComputedStyle(input);
+   return styles.outlineStyle === 'none' && styles.boxShadow !== 'none';
+  };
   await p.setViewportSize({width:390,height:360});
   await create.focus(); await create.press('Enter');
   assert(await name.evaluate(input=>document.activeElement===input));
-  assert(await clearOfActions());
-  await folder.screenshot({path:'qa/folder-dialog-narrow.png'});
-  await folder.getByRole('button',{name:'取消',exact:true}).click();
+  assert(await name.evaluate(oneFocusRing));
+  assert((await name.boundingBox()).width >= 120);
+  assert.equal(await p.locator('dialog[open]').count(),0);
+  await p.screenshot({path:'qa/folder-inline-narrow.png'});
+  await p.keyboard.press('Escape'); await name.waitFor({state:'hidden'});
   assert(await create.evaluate(button=>document.activeElement===button));
+  await create.click(); await name.fill('失焦后放弃');
+  await p.getByRole('button',{name:'全部书籍',exact:true}).click();
+  await name.waitFor({state:'hidden'});
+  assert.equal(await navigation.getByText('失焦后放弃').count(),0);
+  await create.click(); await name.fill('原创分类');
+  await name.dispatchEvent('compositionstart');
+  await p.keyboard.press('Enter');
+  assert(await name.isEditable());
+  await name.dispatchEvent('compositionend');
+  await name.press('Enter');
+  await name.waitFor({state:'hidden'});
+  assert(await p.getByRole('button',{name:'原创分类',exact:true}).evaluate(button=>document.activeElement===button));
   await create.click(); await name.fill('原创分类'); await name.press('Enter');
-  await p.waitForFunction(()=>!document.querySelector('.folder-dialog').open);
-  assert(await p.getByRole('button',{name:/原创分类/}).evaluate(button=>document.activeElement===button));
-  await create.click(); await name.fill('原创分类'); await name.press('Enter');
-  await folder.getByRole('alert').getByText('已有同名文件夹。').waitFor();
-  await name.focus(); assert(await clearOfActions());
-  await p.keyboard.press('Escape'); await folder.waitFor({state:'hidden'});
+  await navigation.getByRole('alert').getByText('已有同名文件夹。').waitFor();
+  assert(await name.evaluate(oneFocusRing));
+  await p.keyboard.press('Escape'); await name.waitFor({state:'hidden'});
   await p.setViewportSize({width:1280,height:900});
   await p.getByRole('button',{name:'全部书籍',exact:true}).click();
   await p.locator('.book-more').first().click({force:true});
   const id = await p.locator('#book-folder option').last().getAttribute('value');
-  await p.locator('#book-folder').selectOption(id); await p.locator('#book-save').click();
+  await p.getByRole('button',{name:/^文件夹：/}).click();
+  await p.getByRole('group',{name:'文件夹',exact:true}).getByRole('button',{name:'原创分类',exact:true}).click(); await p.locator('#book-save').click();
   await p.waitForFunction(()=>!document.querySelector('#book-dialog').open);
   await p.locator(`[data-folder="${id}"]`).click();
   assert.equal(await p.locator('.library-book:not([hidden])').count(),1);
@@ -51,25 +62,96 @@ const base = process.argv[2];
   await p.waitForSelector('#reading-viewport[aria-busy="false"]');
   if (!await p.locator('#book-options').isVisible()) await p.locator('#reader-more summary').click();
   await p.locator('#book-options').click();
+  assert(await p.locator('#book-name').evaluate(oneFocusRing));
   assert.equal(await p.locator('#book-folder').inputValue(),id);
   await p.locator('#book-dialog [aria-label="关闭书籍设置"]').click();
-  await p.goto(base+'/#/library'); await p.locator(`[data-folder="${id}"]`).click();
-  await p.getByRole('button',{name:'重命名文件夹',exact:true}).click(); await p.locator('.folder-dialog input').fill('数学阅读'); await p.locator('.folder-dialog .primary-button').click();
-  await p.waitForFunction(()=>!document.querySelector('.folder-dialog').open);
+  await p.goto(base+'/#/library');
+  const row = navigation.locator('.folder-row').filter({has:p.locator(`[data-folder="${id}"]`)});
+  const folder = row.locator('[data-folder]');
+  const more = row.locator('[data-folder-menu]');
+  const count = row.locator('.folder-count');
+  assert.equal(await count.textContent(),'1');
+  await folder.hover();
+  assert.equal(await more.evaluate(el=>getComputedStyle(el).opacity),'1');
+  assert.equal(await count.evaluate(el=>getComputedStyle(el).visibility),'hidden');
+  assert.equal((await folder.boundingBox()).y+6,(await more.boundingBox()).y);
+  await more.focus(); await more.press('Enter');
+  await menu.getByRole('button',{name:'重命名',exact:true}).waitFor();
+  await p.keyboard.press('Escape'); await menu.waitFor({state:'hidden'});
+  assert(await more.evaluate(button=>document.activeElement===button));
+  await more.click();
+  await menu.getByRole('button',{name:'重命名',exact:true}).click();
+  assert.equal(await name.inputValue(),'原创分类');
+  await name.fill('数学阅读'); await name.press('Enter'); await name.waitFor({state:'hidden'});
+  assert.match(await folder.innerText(),/数学阅读/);
+  await folder.dblclick();
+  assert.equal(await name.inputValue(),'数学阅读');
+  await name.press('Escape');
+  await p.mouse.move(400, 150);
   await p.screenshot({path:'qa/folders-library.png'});
-  p.once('dialog',d=>d.accept()); await p.getByRole('button',{name:'删除文件夹',exact:true}).click();
-  await p.waitForFunction(()=>!document.querySelector('[data-folder-action="remove"]'));
+  await row.hover(); await more.click();
+  await menu.getByRole('button',{name:'删除文件夹',exact:true}).click();
+  await menu.getByRole('button',{name:'取消',exact:true}).click();
+  await menu.getByRole('button',{name:'删除文件夹',exact:true}).click();
+  await menu.getByRole('button',{name:'删除',exact:true}).click();
+  await row.waitFor({state:'hidden'});
   assert.equal(await p.locator('.library-book:not([hidden])').count(), total);
+  const coverBody = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jP1sAAAAASUVORK5CYII=', 'base64');
+  let releaseCover, requestCover, coverRequests = 0;
+  const coverRequested = new Promise(resolve => { requestCover = resolve; });
+  const coverReady = new Promise(resolve => { releaseCover = resolve; });
+  await p.route('**/api/book-source/cover?*', async route => {
+   if (new URL(route.request().url()).searchParams.get('url').endsWith('/next.png')) {
+    coverRequests++;
+    requestCover();
+    await coverReady;
+   }
+   await route.fulfill({contentType:'image/png', headers:{'cache-control':'no-store'}, body:coverBody});
+  });
   await p.route('**/api/book-source/query', async route => {
    const data = route.request().postDataJSON();
    const row = {ref:'original-ref',title:'原创数学读本',author:'Original Author',year:2026,publisher:'Original Press',pages:240,format:'epub',size_mb:2.4,language:'English'};
-   if(data.operation==='search') {
+   if(data.operation==='discover') {
+    const novel = {ref:'fanqie:original', title:'首批推荐', cover:'https://example.com/first.png', words:10000, rating:9};
+    if (data.offset) Object.assign(novel, {ref:'fanqie:next', title:'下一批推荐', cover:'https://example.com/next.png'});
+    await route.fulfill({json:{rows:[novel],categories:[],next_offset:10}});
+   }
+   else if(data.operation==='search') {
     assert.equal(data.author,'Original Author'); assert.equal(data.language,'english'); assert.equal(data.exact,true);
     await route.fulfill({json:{rows:[row],routing:{}}});
    } else await route.fulfill({json:{...row,isbn:'000-0-00-000000-0',series:'原创系列',edition:'2',translator:'原创译者',categories:['数学','教材'],rating:4.5,description:'这是用于检查排版的原创简介。',description_truncated:true}});
   });
-  await p.goto(base+'/#/source'); await p.locator('.source-filters summary').click();
-  await p.locator('[name=author]').fill('Original Author'); await p.locator('[name=language]').selectOption('english'); await p.locator('[name=exact]').check();
+  await p.evaluate(()=>localStorage.setItem('book-source-provider','fanqie'));
+  await p.goto(base+'/#/source');
+  const refresh = p.getByRole('button',{name:'换一批',exact:true});
+  const grid = p.locator('[data-results]');
+  const title = grid.locator('strong');
+  await p.waitForFunction(()=>document.querySelector('[data-results] img')?.naturalWidth > 0);
+  assert.equal(await title.textContent(),'首批推荐');
+  const top = (await grid.boundingBox()).y;
+  await refresh.focus(); await refresh.press('Enter');
+  try {
+   await coverRequested;
+   assert.equal(await title.textContent(),'首批推荐');
+   assert.equal((await grid.boundingBox()).y,top);
+   assert.equal(await refresh.getAttribute('aria-busy'),'true');
+  } finally { releaseCover(); }
+  await title.filter({hasText:'下一批推荐'}).waitFor();
+  assert(await grid.locator('img').evaluate(img=>img.complete && img.naturalWidth>0));
+  assert.equal(coverRequests,1);
+  assert(await refresh.evaluate(button=>document.activeElement===button));
+  const source=p.getByRole('button',{name:/^书源：/});
+  await source.focus(); await source.press('ArrowDown');
+  await p.getByRole('group',{name:'书源',exact:true}).getByRole('button',{name:'Z-Library',exact:true}).waitFor();
+  await p.keyboard.press('Escape');
+  await p.getByRole('group',{name:'书源',exact:true}).waitFor({state:'hidden'});
+  assert(await source.evaluate(button=>document.activeElement===button));
+  await source.click(); await p.getByRole('group',{name:'书源',exact:true}).getByRole('button',{name:'Z-Library',exact:true}).click();
+  await p.locator('.source-filters summary').click();
+  await p.locator('[name=author]').fill('Original Author');
+  await p.getByRole('button',{name:/^语言：/}).click();
+  await p.getByRole('group',{name:'语言',exact:true}).getByRole('button',{name:'英文',exact:true}).click();
+  await p.locator('[name=exact]').check();
   await p.getByRole('button',{name:'搜索',exact:true}).click();
   await p.waitForSelector('.source-result');
   assert.equal(await p.locator('[data-detail-page]').isVisible(),false);

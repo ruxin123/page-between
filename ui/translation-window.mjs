@@ -1,5 +1,7 @@
 import { createTranslation } from "./translation.mjs";
 import { createToasts } from "./feedback.mjs";
+import { installDropdowns } from "./shared.mjs";
+installDropdowns(document.body);
 const bridge = window.webkit?.messageHandlers?.translationNative;
 document.body.dataset.mode = "translation";
 document.body.dataset.readerBuild = "2.56";

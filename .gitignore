@@ -17,6 +17,12 @@
 !/epub-reader.css
 !/server.py
 !/book_source.py
+!/fanqie_source.py
+!/vendor/
+/vendor/*
+!/vendor/fanqie_app.py
+!/vendor/fanqie_titles.py
+!/vendor/fanqie-LICENSE.txt
 !/google_translation.py
 !/translation.py
 !/cache_policy.py
@@ -29,6 +35,8 @@
 !/pdf_preparation.py
 !/pdf_selection.py
 !/book_index.py
+!/book_semantic.py
+!/book_recap.py
 !/book_images.py
 !/epub_export.py
 !/library_data.py
@@ -57,6 +65,7 @@
 !/native/Secrets.swift
 !/native/App.swift
 !/native/Icon.swift
+!/native/SearchEmbedding.swift
 !/scripts/
 !/ui/
 !/tests/
@@ -76,6 +85,7 @@
 !/tests/feedback.test.mjs
 !/tests/translation_test.py
 !/tests/book_source_test.py
+!/tests/fanqie_source_test.py
 !/tests/book_removal_test.py
 !/tests/cache_policy_test.py
 !/tests/ai_tutor_test.py

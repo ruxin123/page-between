@@ -40,7 +40,7 @@ class BookSource(unittest.TestCase):
         import server
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder); collection = {"books":[], "jobs":[]}
-            def acquire(ref, destination):
+            def acquire(ref, destination, *, progress=None, checkpoint=None):
                 destination.mkdir(parents=True)
                 path = destination/"original.txt"; path.write_text("original fixture")
                 return path
@@ -73,6 +73,21 @@ class BookSource(unittest.TestCase):
             self.assertEqual(call.call_args.args, ("search", {"sources":["zlibrary"], "limit":20, "author":"Original Author", "languages":["english"], "exact":True}))
             for payload in [{"query":""}, {"query":"original", "language":"invalid"}, {"query":"original", "exact":"false"}]:
                 with self.assertRaises(ValueError): source.call({"operation":"search", **payload})
+
+    def test_connection_check_verifies_catalogue_search(self):
+        with patch.object(source.CLIENT, "call", return_value={"rows": []}) as call:
+            self.assertEqual(source.call({"operation": "test"}), {"ok": True})
+            call.assert_called_once_with("search", {"query": "Pride and Prejudice", "sources": ["zlibrary"], "limit": 1})
+
+    def test_provider_error_during_search_does_not_suggest_changing_edition(self):
+        client = source.MCPClient()
+        with patch.object(client, "connect"), patch.object(client, "_request") as request:
+            request.return_value = {"isError": True, "structuredContent": {"error": {"code": "provider_error"}}}
+            with self.assertRaisesRegex(ValueError, "搜索接口暂不可用"):
+                client.call("search", {})
+            request.return_value["structuredContent"]["error"]["code"] = "auth_failed"
+            with self.assertRaisesRegex(ValueError, "请检查账号密码"):
+                client.call("search", {})
 
     def test_password_file_and_account_change_requires_password(self):
         with tempfile.TemporaryDirectory() as folder, patch.object(source, "SETTINGS", Path(folder)/"settings.json"), patch.object(source.service_settings, "legacy_key") as legacy_key, patch.object(source.CLIENT, "close"):

@@ -51,7 +51,7 @@ struct ReferenceReaderPane: View {
         .sheet(isPresented: $appearance) {
             NavigationStack {
                 Form {
-                    Picker("浏览方式", selection: $reader.scroll) { Text("左右翻页").tag(false); Text("连续滚动").tag(true) }.onChange(of: reader.scroll) { reader.apply() }
+                    ReaderFormPicker("浏览方式", selection: $reader.scroll, options: [(false, "左右翻页"), (true, "连续滚动")]).onChange(of: reader.scroll) { reader.apply() }
                     if let pdf = reader.navigator as? MobilePDFNavigator {
                         LabeledContent("缩放", value: "\(Int(pdfZoom))%")
                         Slider(value: $pdfZoom, in: 25...400, step: 5).accessibilityLabel("缩放百分比").onChange(of: pdfZoom) { pdf.zoom(pdfZoom) }
@@ -60,9 +60,9 @@ struct ReferenceReaderPane: View {
                     } else {
                         LabeledContent("字号", value: "\(Int(reader.fontScale))%")
                         Slider(value: $reader.fontScale, in: 70...200, step: 10).accessibilityLabel("字号比例").onChange(of: reader.fontScale) { reader.apply() }
-                        Picker("字体", selection: $reader.fontFamily) { Text("原书").tag(""); Text("宋体").tag("Songti SC"); Text("苹方").tag("PingFang SC"); Text("Georgia").tag("Georgia") }.onChange(of: reader.fontFamily) { reader.apply() }
+                        ReaderFormPicker("字体", selection: $reader.fontFamily, options: [("", "原书"), ("Songti SC", "宋体"), ("PingFang SC", "苹方"), ("Georgia", "Georgia")]).onChange(of: reader.fontFamily) { reader.apply() }
                     }
-                }.navigationTitle("阅读设置").navigationBarTitleDisplayMode(.inline).toolbar { Button("完成") { appearance = false } }
+                }.readerFormCanvas().navigationTitle("阅读设置").navigationBarTitleDisplayMode(.inline).toolbar { Button("完成") { appearance = false } }
             }.presentationDetents([.medium, .large])
         }
         .sheet(item: $reader.selection) { selection in AssistantScreen(selection: selection, title: reader.book.title, repository: reader.store.repository, openSource: { raw in Task { await reader.goSource(raw) } }) }

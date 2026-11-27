@@ -39,7 +39,7 @@ struct AssistantScreen: View {
                         Picker("翻译服务", selection: $services.provider) { Text("Google 翻译").tag("google"); Text("AI 翻译").tag("ai") }.pickerStyle(.segmented)
                     } else {
                         if hasImages { Toggle("附带原图", isOn: $sendImage).disabled(services.ai.supportsImages != true) }
-                        TextField("想问什么？", text: $question, axis: .vertical).focused($questionFocused).accessibilityIdentifier("assistant.question").lineLimit(2...6).padding(14).background(Color.secondary.opacity(0.06), in: RoundedRectangle(cornerRadius: 12))
+                        TextField("想问什么？", text: $question, axis: .vertical).focused($questionFocused).accessibilityIdentifier("assistant.question").lineLimit(2...6).readerFormControl(focused: questionFocused)
                     }
                     HStack { Button(selection.translate ? "重新翻译" : "发送提问") { run() }.buttonStyle(.borderedProminent).disabled(busy || !selection.translate && question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty); if busy { ProgressView(); Button("停止") { request?.cancel() } }; Spacer(); if !answer.isEmpty || !turns.isEmpty { Button("复制结果", systemImage: "doc.on.doc") { UIPasteboard.general.string = selection.translate ? answer : turns.last(where: { $0.role == "assistant" })?.content }.labelStyle(.iconOnly) } }
                     if let error { Text(error).font(.callout).foregroundStyle(.secondary) }
@@ -68,6 +68,7 @@ struct AssistantScreen: View {
                     }
                 }.padding(20)
             }
+            .background(MobilePalette.canvas.ignoresSafeArea())
             .navigationTitle(selection.translate ? "翻译" : "书内答疑").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { Button("服务设置", systemImage: "gearshape") { settings = true } }

@@ -46,11 +46,11 @@ export function createServiceSettings({ document, api, post, toast }) {
       <fieldset><legend class="visually-hidden">${ai ? "模型服务配置" : "MinerU 服务配置"}</legend>
         <label class="service-field">服务地址<input name="baseUrl" type="url" maxlength="2048" required spellcheck="false" autocomplete="off" placeholder="${ai ? "https://…/v1" : "https://mineru.net/api/v4"}" value="${escapeHTML(config.baseUrl)}"></label>
         <label class="service-field">${ai ? "模型名称" : "解析模型"}${ai ? `<input name="model" type="text" maxlength="200" required spellcheck="false" autocomplete="off" placeholder="模型 ID" value="${escapeHTML(config.model)}">` : `<select name="model"><option value="vlm" ${config.model === "vlm" ? "selected" : ""}>VLM</option><option value="pipeline" ${config.model === "pipeline" ? "selected" : ""}>Pipeline</option></select>`}</label>
-        ${ai ? `<label class="setting-check">支持图像输入<input name="supportsImages" type="checkbox" ${config.supportsImages ? "checked" : ""}></label>` : ""}
+        ${ai ? `<label class="setting-check">支持图像输入<input name="supportsImages" type="checkbox" class="ui-switch" role="switch" ${config.supportsImages ? "checked" : ""}></label>` : ""}
         ${ai ? `<details><summary>自定义提示词</summary><label class="service-field"><span class="visually-hidden">答疑偏好</span><textarea name="customPrompt" maxlength="4000" rows="5" placeholder="例如：先给提示，再逐步解释证明">${escapeHTML(config.customPrompt || "")}</textarea></label></details>` : ""}
         <label class="service-field">${ai ? "API Key" : "API Token"}<input name="key" type="password" maxlength="4096" autocomplete="new-password" spellcheck="false" placeholder="${config.hasKey ? "已保存，留空保持现有凭据" : ai ? "填写 Key；本机模型可留空" : "填写 MinerU Token"}"></label>
         ${config.hasKey ? '<label class="setting-check remove-key">移除已保存的凭据<input type="checkbox" name="removeKey"></label>' : ""}
-        <div class="service-actions"><button type="submit" class="primary-button">保存设置</button><button type="button" class="secondary-button" data-test>${ai ? "测试连接" : "检查配置"}</button><button type="button" class="service-reset" data-reset>还原修改</button></div>
+        <div class="service-actions"><button type="submit" class="primary-button">保存设置</button><button type="button" class="secondary-button" data-test>${ai ? "测试连接" : "检查配置"}</button><button type="button" class="ghost-button" data-reset>还原修改</button></div>
       </fieldset><p class="service-result" data-result role="status" aria-live="polite"></p></form>`;
     const form = container.querySelector("form");
     if (ai || service === "translation") {
@@ -61,7 +61,7 @@ export function createServiceSettings({ document, api, post, toast }) {
       modelField.after(list);
       const choices = document.createElement("div");
       choices.className = "service-actions";
-      choices.innerHTML = '<button type="button" data-local="http://localhost:11434/v1">Ollama</button><button type="button" data-local="http://localhost:1234/v1">LM Studio</button><button type="button" data-models>读取模型</button>';
+      choices.innerHTML = '<button type="button" class="ghost-button" data-local="http://localhost:11434/v1">Ollama</button><button type="button" class="ghost-button" data-local="http://localhost:1234/v1">LM Studio</button><button type="button" class="secondary-button" data-models>读取模型</button>';
       modelField.closest("label").after(choices);
       for (const button of choices.querySelectorAll("[data-local]")) button.onclick = () => {
         form.elements.baseUrl.value = button.dataset.local;

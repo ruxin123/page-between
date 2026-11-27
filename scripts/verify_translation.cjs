@@ -145,7 +145,7 @@ assert(base && ["webkit", "chromium"].includes(engine));
     assert(
       (await page.evaluate(() => translationCopied)).includes("$f:A\\to B$"),
     );
-    await page.locator("#translation-to").selectOption("en");
+    await page.locator("#translation-to").selectOption("en", { force: true });
     await result();
     assert.equal(requests.at(-1).targetLanguage, "en");
     await editText("term");

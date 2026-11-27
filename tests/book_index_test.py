@@ -9,6 +9,8 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import book_index
+import book_recap
+import book_semantic
 import book_import
 import chapter_edit
 import pdf_enhancement
@@ -123,6 +125,71 @@ class BookIndex(unittest.TestCase):
         for override in reversed(self.overrides):
             override.stop()
         self.temp.cleanup()
+
+    def test_semantic_scope_reuses_cached_vectors_without_exposing_later_passages(self):
+        source = self.root / "story.txt"
+        source.write_text(
+            "第一章 河谷\n\n白岚守在桥头。他再也没有回来，伙伴为他立碑。\n\n"
+            "第二章 岸边\n\n船靠岸了。\n\n"
+            "第三章 揭晓\n\n他终于承认，白岚的本名是玄钲。\n"
+        )
+        book = book_import.import_book(source)
+        (self.root / "search-embedding").touch()
+
+        def vectors(_language, texts):
+            return 1, [b"\x7f\x00" if any(term in text for term in ("牺牲", "立碑", "玄钲")) else b"\x00\x7f" for text in texts]
+
+        with patch.object(book_semantic, "RUNTIME", self.root), patch.object(book_semantic, "embed", side_effect=vectors) as encoder:
+            entire = book_semantic.related(book, "谁牺牲了？", position=None, previous_only=False)
+            self.assertIn("玄钲", str(entire["results"]))
+            earlier = book_semantic.related(book, "谁牺牲了？", position={"index": 2}, previous_only=True)
+            self.assertTrue(earlier["available"])
+            self.assertNotIn("玄钲", str(earlier["results"]))
+            self.assertIn("立碑", earlier["results"][0]["text"])
+            self.assertEqual([len(call.args[1]) for call in encoder.call_args_list], [1, 3, 1])
+
+    def test_recap_searches_across_chapters_and_validates_every_citation(self):
+        source = self.root / "story.txt"
+        source.write_text(
+            "第一章 起点\n\n蓝封信交给了摆渡人。白鹭徽章是他的标记。\n\n"
+            "第二章 转折\n\n白鹭徽章落入河中，船因此改道。\n\n"
+            "第三章 等待\n\n有人在岸边等船。\n\n"
+            "第四章 后文\n\n蓝封信揭晓了玄钲的身份。\n"
+        )
+        book = book_import.import_book(source)
+        calls = []
+
+        def complete(_config, messages, **_options):
+            request = json.loads(messages[1]["content"])
+            calls.append(request)
+            self.assertNotIn("玄钲", json.dumps(request["passages"], ensure_ascii=False))
+            if len(calls) == 1:
+                return json.dumps({"queries": ["白鹭徽章", "玄钲"], "timeline": True})
+            setup = next(item["number"] for item in request["passages"] if "交给" in item["text"])
+            turn = next(item["number"] for item in request["passages"] if "改道" in item["text"])
+            return json.dumps({
+                "items": [
+                    {"text": "船改道。", "sources": [turn]},
+                    {"text": "信交给摆渡人。", "sources": [setup]},
+                    {"text": "模型虚构的结局", "sources": [99]},
+                ],
+                "missing": ["outcome"],
+            })
+
+        with patch.object(book_recap.ai_tutor, "configuration", return_value={}), patch.object(
+            book_recap.ai_tutor, "complete", side_effect=complete
+        ), patch.object(book_semantic, "RUNTIME", self.root):
+            result = book_recap.recap(book, {
+                "query": "蓝封信有什么转折？", "position": {"index": 3}, "previousOnly": True,
+                "previousQuery": "蓝封信最初是怎么出现的？",
+            })
+        self.assertTrue(result["timeline"])
+        self.assertEqual(len(calls), 2)
+        self.assertIn("最初", calls[1]["previousQuestion"])
+        self.assertEqual(len(result["items"]), 2)
+        self.assertIn("交给", result["items"][0]["html"])
+        self.assertIn("改道", result["items"][1]["html"])
+        self.assertEqual(result["missing"], ["结局暂未找到依据。"])
 
     def test_chinese_search_and_previous_knowledge_exclude_later_chapters(self):
         source = self.root / "sample.txt"

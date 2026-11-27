@@ -61,7 +61,7 @@ async function api(path, body) {
   try {
     await page.goto(base + "/#/settings/translation");
     await config().waitFor();
-    await config().locator('[name="provider"]').selectOption("google");
+    await config().locator('[name="provider"]').selectOption("google", { force: true });
     assert(!(await config().locator("[data-ai-options]").isVisible()));
     await config().locator('[type="submit"]').click();
     await page.waitForFunction(
@@ -90,7 +90,7 @@ async function api(path, body) {
     await result();
     for (const tag of ["h2", "strong", "math", "table", "ul", "code"])
       assert(await page.locator("#translation-output " + tag).count(), tag);
-    await page.locator("#translation-provider").selectOption("ai");
+    await page.locator("#translation-provider").selectOption("ai", { force: true });
     await result();
     assert.equal(requests.at(-1).provider, "ai");
     await page.locator("#translation-retry").click();
@@ -99,7 +99,7 @@ async function api(path, body) {
     await page.locator("#translation-close").click();
     await page.goto(base + "/#/settings/translation");
     await config().waitFor();
-    await config().locator('[name="provider"]').selectOption("ai");
+    await config().locator('[name="provider"]').selectOption("ai", { force: true });
     await config().locator('[name="useChatModel"]').uncheck();
     assert(await config().locator("[data-translation-model]").isVisible());
     await config()
@@ -141,7 +141,7 @@ async function api(path, body) {
     assert.equal(requests.length, before);
     assert(await page.locator("#translation-submit").isDisabled());
     assert(await page.locator("#translation-settings").isVisible());
-    await page.locator("#translation-provider").selectOption("google");
+    await page.locator("#translation-provider").selectOption("google", { force: true });
     await result();
     assert.equal(requests.at(-1).provider, "google");
     assert.deepEqual(errors, []);

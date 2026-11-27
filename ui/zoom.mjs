@@ -1,4 +1,4 @@
-import { icon } from "./shared.mjs";
+import { icon, refreshDropdown } from "./shared.mjs";
 
 export const zoomSteps = [
   25, 33, 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300, 400,
@@ -61,6 +61,7 @@ export function createReaderZoom({ roots, getState, change, toast }) {
             : Number(select.value),
         );
       select.value = "";
+      refreshDropdown(select);
     };
   }
   function apply(value) {
@@ -82,7 +83,7 @@ export function createReaderZoom({ roots, getState, change, toast }) {
       if (force || document.activeElement !== input)
         input.value = `${Math.round(state.value)}%`;
       input.title = `${state.pdf ? "页面缩放" : "字号比例"} · ${state.min}%–${state.max}%`;
-      for (const node of root.querySelectorAll("button,input,select"))
+      for (const node of root.querySelectorAll("[data-zoom],input,select"))
         node.disabled = !state.enabled;
       root.querySelector('[data-zoom="out"]').disabled ||=
         state.value <= state.min;

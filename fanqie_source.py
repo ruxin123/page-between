@@ -1,0 +1,592 @@
+"""Search the Fanqie catalog and package a complete directory snapshot as EPUB."""
+
+import hashlib
+import json
+import re
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing, nullcontext
+from html import escape
+from io import BytesIO
+from urllib.parse import urlsplit
+from zipfile import BadZipFile, ZIP_DEFLATED, ZipFile, ZipInfo
+
+import requests
+from lxml import etree
+from PIL import Image
+
+from vendor.fanqie_app import AppApiError, FanqieAppApi, parse_chapter_xhtml
+from vendor.fanqie_titles import FONT_MAP
+
+SITE = "https://fanqienovel.com"
+SEARCH = "https://novel.snssdk.com/api/novel/channel/homepage/search/search/v1/"
+SHARE_PAGE = "https://api.fqnovel.com/novel_ug/share/landing_page"
+PREFIX = "fanqie:"
+ID = re.compile(r"[0-9]{15,24}")
+INVALID_TEXT = re.compile(
+    r"[\u0000-\u0008\u000B\u000C\u000E-\u001F\uE000-\uF8FF\uFFFD\uFFFE\uFFFF]"
+)
+XHTML = "http://www.w3.org/1999/xhtml"
+OPF = {"o": "http://www.idpf.org/2007/opf", "dc": "http://purl.org/dc/elements/1.1/"}
+FACTS = ThreadPoolExecutor(max_workers=4)
+CDN = re.compile(
+    r"p[0-9]+-(?:tt|novel(?:-sign)?|reading-sign)\.(?:byteimg\.com|bytecdn\.cn|fqnovelpic\.com)"
+)
+
+
+def fetch(url, params=None, *, timeout=15):
+    try:
+        response = requests.get(
+            url,
+            params=params,
+            headers={"User-Agent": "Mozilla/5.0"},
+            timeout=timeout,
+            allow_redirects=False,
+        )
+        if response.status_code != 200:
+            raise ValueError(f"番茄书源暂不可用（HTTP {response.status_code}）。")
+        return response
+    except requests.RequestException:
+        raise ValueError("无法连接番茄书源，请稍后重试。") from None
+
+
+def api_data(url, params):
+    try:
+        payload = fetch(url, params).json()
+    except requests.exceptions.JSONDecodeError:
+        raise ValueError("番茄书源返回了无法读取的数据。") from None
+    if (
+        not isinstance(payload, dict)
+        or payload.get("code") != 0
+        or not isinstance(payload.get("data"), dict)
+    ):
+        raise ValueError("番茄书源未返回有效数据，请稍后重试。")
+    return payload["data"]
+
+
+def title_text(value):
+    return value if isinstance(value, str) else ""
+
+
+def cover_link(value):
+    value = title_text(value)
+    if len(value) > 2048:
+        return ""
+    try:
+        link = urlsplit(value)
+        return value if link.scheme == "https" and CDN.fullmatch(link.netloc) else ""
+    except ValueError:
+        return ""
+
+
+def cover_image(url):
+    if not cover_link(url):
+        raise ValueError("封面地址无效。")
+    try:
+        with requests.get(
+            url, stream=True, timeout=8, allow_redirects=False
+        ) as response:
+            mime = response.headers.get("Content-Type", "").split(";", 1)[0].strip()
+            if response.status_code != 200 or mime not in {
+                "image/jpeg",
+                "image/png",
+                "image/webp",
+            }:
+                raise ValueError("封面暂不可用。")
+            data = bytearray()
+            for chunk in response.iter_content(64 * 1024):
+                data.extend(chunk)
+                if len(data) > 2 * 1024 * 1024:
+                    raise ValueError("封面文件过大。")
+            if not data:
+                raise ValueError("封面文件无效。")
+            return mime, bytes(data)
+    except (requests.RequestException, OSError):
+        raise ValueError("封面暂不可用。") from None
+
+
+def word_count(value):
+    text = str(value)
+    return int(text) if re.fullmatch(r"[1-9][0-9]{0,9}", text) else None
+
+
+def rating_text(value):
+    score = str(value).strip()
+    return (
+        score if re.fullmatch(r"(?:[1-9](?:\.\d{1,2})?|10(?:\.0{1,2})?)", score) else ""
+    )
+
+
+def serial_status(value):
+    return {"0": False, "1": True}.get(str(value))
+
+
+def page_state(path, *, rank=False, params=None):
+    html = fetch(SITE + path, params).text
+    data = (
+        html.partition("window.__INITIAL_STATE__=")[2].split("</script>", 1)[0].lstrip()
+    )
+    if rank:
+        # The official rank page occasionally serializes undefined JavaScript fields.
+        data = re.sub(
+            r'"(?:\\.|[^"\\])*"|\bundefined\b',
+            lambda m: "null" if m[0] == "undefined" else m[0],
+            data,
+        )
+    state, _ = json.JSONDecoder().raw_decode(data)
+    return state, "dc027189e0ba4cd.woff" in html
+
+
+def search(query, cursor=None):
+    link = urlsplit(query) if query.startswith(("https://", "http://")) else None
+    if link:
+        match = re.fullmatch(r"/page/([0-9]{15,24})/?", link.path)
+        if link.netloc not in {"fanqienovel.com", "www.fanqienovel.com"} or not match:
+            raise ValueError("请输入番茄小说书名、作者或官网作品链接。")
+        return {"rows": [rated_details(PREFIX + match[1])]}
+    if len(query) > 100:
+        raise ValueError("番茄搜索最多支持 100 个字符。")
+    if cursor is not None and (
+        not isinstance(cursor, str) or not re.fullmatch(r"[0-9]{1,4}", cursor)
+    ):
+        raise ValueError("番茄搜索页码无效。")
+    offset = int(cursor or 0)
+    data = api_data(SEARCH, {"aid": "1967", "q": query, "offset": offset})
+    if not isinstance(data.get("ret_data"), list):
+        raise ValueError("番茄书源未返回搜索结果，请稍后重试。")
+    results = {}
+    for book in data["ret_data"]:
+        if not isinstance(book, dict):
+            continue
+        ident = title_text(book.get("book_id"))
+        title = title_text(book.get("book_name") or book.get("title"))
+        if ID.fullmatch(ident) and title:
+            results[ident] = {
+                "ref": PREFIX + ident,
+                "title": title,
+                "author": title_text(book.get("author")),
+                "format": "epub",
+                "rating": rating_text(book.get("score")),
+                "category": title_text(book.get("category")),
+                "serial": serial_status(book.get("creation_status")),
+            }
+    more = str(data.get("has_more")).lower() in {"1", "true"}
+    next_offset = str(data.get("offset", ""))
+    next_cursor = (
+        next_offset
+        if more
+        and re.fullmatch(r"[0-9]{1,4}", next_offset)
+        and int(next_offset) > offset
+        else None
+    )
+    return {"rows": list(results.values()), "next_cursor": next_cursor}
+
+
+def details(ref):
+    ident = ref.removeprefix(PREFIX)
+    if not ID.fullmatch(ident):
+        raise ValueError("番茄作品标识无效。")
+    try:
+        state, mapped = page_state(f"/page/{ident}")
+        page = state["page"]
+        if str(page["bookId"]) != ident:
+            raise ValueError
+        title = title_text(page["bookName"]).strip()
+        author = title_text(page.get("authorName") or page.get("author"))
+        description = title_text(page.get("abstract"))
+        if mapped:
+            title, author, description = (
+                text.translate(FONT_MAP) for text in (title, author, description)
+            )
+        chapter_count = int(page["chapterTotal"])
+        if not title or INVALID_TEXT.search(title) or chapter_count < 1:
+            raise ValueError
+    except (KeyError, TypeError, ValueError):
+        raise ValueError("番茄未返回有效的作品详情。") from None
+    return {
+        "ref": ref,
+        "title": title,
+        "author": author if not INVALID_TEXT.search(author) else "",
+        "format": "epub",
+        "description": description if not INVALID_TEXT.search(description) else "",
+        "chapter_count": chapter_count,
+        "words": word_count(page.get("wordNumber")),
+        "cover": cover_link(page.get("thumbUrl") or page.get("thumbUri")),
+        "serial": serial_status(page.get("creationStatus")),
+    }
+
+
+def share_facts(ref):
+    ident = ref.removeprefix(PREFIX)
+    try:
+        result = fetch(
+            SHARE_PAGE,
+            {
+                "aid": 1967,
+                "book_id": ident,
+                "series_id": 0,
+                "share_type": 11,
+                "performance_optimization": 1,
+            },
+            timeout=5,
+        ).json()
+        book = result["data"]["book_data"]
+        if result.get("err_no") not in (None, 0) or not title_text(book.get("title")):
+            return {}
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return {}
+    fields = {
+        "rating": rating_text(book.get("score")),
+        "words": word_count(book.get("word_count")),
+        "cover": cover_link(book.get("cover_url")),
+        "serial": serial_status(book.get("creation_status")),
+    }
+    return {
+        key: value for key, value in fields.items() if value is not None and value != ""
+    }
+
+
+def rated_details(ref):
+    result = details(ref)
+    if rating := share_facts(ref).get("rating"):
+        result["rating"] = rating
+    return result
+
+
+def facts(refs):
+    if (
+        not isinstance(refs, list)
+        or len(refs) > 10
+        or any(
+            not isinstance(ref, str)
+            or not ref.startswith(PREFIX)
+            or not ID.fullmatch(ref.removeprefix(PREFIX))
+            for ref in refs
+        )
+    ):
+        raise ValueError("作品标识无效。")
+
+    def get(ref):
+        fields = share_facts(ref)
+        if not fields.get("words") or not fields.get("cover"):
+            try:
+                result = details(ref)
+                fields = {
+                    key: result[key] for key in ("words", "cover", "serial")
+                } | fields
+            except ValueError:
+                pass
+        return {"ref": ref, **fields} if fields else None
+
+    return {"rows": [row for row in FACTS.map(get, dict.fromkeys(refs)) if row]}
+
+
+def discover(group, category, board, offset=0):
+    if (
+        group not in {"0", "1"}
+        or board not in {"1", "2"}
+        or not isinstance(category, str)
+        or not re.fullmatch(r"[0-9]{0,4}", category)
+        or type(offset) is not int
+        or not 0 <= offset <= 990
+        or offset % 10
+    ):
+        raise ValueError("榜单分类无效。")
+    suffix = f"/{group}_{board}" + (f"_{category}" if category else "")
+    try:
+        state, mapped = page_state(
+            "/rank" + suffix, rank=True, params={"offset": offset} if offset else None
+        )
+        rank = state["rank"]
+        choices = rank["rankCategoryTypeList"]["male" if group == "1" else "female"]
+        categories = [
+            {"id": choice["id"], "name": choice["name"]} for choice in choices
+        ]
+        rows = []
+        for book in rank.get("book_list") or []:
+            ident = str(book["bookId"])
+            title, author = title_text(book["bookName"]), title_text(book.get("author"))
+            if mapped:
+                title, author = title.translate(FONT_MAP), author.translate(FONT_MAP)
+            if (
+                ID.fullmatch(ident)
+                and title
+                and not INVALID_TEXT.search(title + author)
+            ):
+                rows.append(
+                    {
+                        "ref": PREFIX + ident,
+                        "title": title,
+                        "author": author,
+                        "format": "epub",
+                        "cover": cover_link(book.get("thumbUri")),
+                        "words": word_count(book.get("wordNumber")),
+                        "serial": serial_status(book.get("creationStatus")),
+                        "category": title_text(book.get("category")),
+                    }
+                )
+        total = word_count(rank.get("total_num")) or 0
+        next_offset = (
+            offset + 10
+            if rows and offset + 10 < min(total, 1000)
+            else 0
+            if offset
+            else None
+        )
+        return {"rows": rows, "categories": categories, "next_offset": next_offset}
+    except (KeyError, TypeError, ValueError):
+        raise ValueError("暂时无法读取番茄榜单，请重试。") from None
+
+
+def directory(ident, expected, existing=()):
+    data = api_data(f"{SITE}/api/reader/directory/detail", {"bookId": ident})
+    try:
+        names = data.get("volumeNameList") or []
+        volumes = [
+            (title_text(names[index]) if index < len(names) else "", volume)
+            for index, volume in enumerate(data["chapterListWithVolume"])
+            if volume
+        ]
+        chapters = [chapter for _, volume in volumes for chapter in volume]
+        ids = [chapter["itemId"] for chapter in chapters]
+        if (
+            len(ids) < expected
+            or len(set(ids)) != len(ids)
+            or any(not isinstance(key, str) or not ID.fullmatch(key) for key in ids)
+            or any(not title_text(chapter.get("title")).strip() for chapter in chapters)
+        ):
+            raise ValueError
+    except (KeyError, TypeError, AttributeError, ValueError):
+        raise ValueError("番茄目录不完整，请稍后重试。") from None
+    if any(
+        str(chapter.get(field)).lower() in {"1", "true"}
+        for chapter in chapters
+        if chapter["itemId"] not in existing
+        for field in ("needPay", "isPaidPublication", "isPaidStory")
+    ):
+        raise ValueError("目录含付费章节，当前无法整本导入。")
+    return volumes, chapters
+
+
+def chapter_body(xhtml):
+    if not isinstance(xhtml, str) or not xhtml:
+        return []
+    if not re.search(r"<article\b", xhtml, re.I):
+        # Some App chapters put their heading and paragraph blocks directly under body.
+        page = etree.HTML(
+            xhtml.encode(), parser=etree.HTMLParser(encoding="utf-8", no_network=True)
+        )
+        if page is None or not page.xpath("/html/body[h1/blk]/p[blk]"):
+            return []
+    _, paragraphs = parse_chapter_xhtml(xhtml)
+    if any(INVALID_TEXT.search(line) for line in paragraphs):
+        return []
+    return paragraphs
+
+
+def package_source(package):
+    identifier = package.xpath(
+        'string(o:metadata/dc:identifier[@id="book-id"])', namespaces=OPF
+    )
+    match = re.fullmatch(r"https://fanqienovel\.com/page/([0-9]{15,24})", identifier)
+    ids = package.xpath("o:spine/o:itemref/@idref", namespaces=OPF)
+    if (
+        match
+        and ids
+        and all(item.startswith("c") and ID.fullmatch(item[1:]) for item in ids)
+    ):
+        serial = package.xpath(
+            'string(o:metadata/o:meta[@property="pb:serial"])', namespaces=OPF
+        )
+        return {
+            "sourceRef": PREFIX + match[1],
+            "sourceSerial": serial_status(serial),
+        }, [item[1:] for item in ids]
+    return {}, []
+
+
+def previous_snapshot(path):
+    try:
+        with ZipFile(path) as archive, archive.open("EPUB/book.opf") as resource:
+            if archive.getinfo("EPUB/book.opf").file_size > 8 * 1024 * 1024:
+                return {}, []
+            package = etree.parse(
+                resource, etree.XMLParser(resolve_entities=False, no_network=True)
+            )
+            return package_source(package.getroot())
+    except (KeyError, OSError, BadZipFile, etree.XMLSyntaxError):
+        return {}, []
+
+
+def acquire(ref, destination, progress, *, checkpoint=None, previous=None):
+    book = details(ref)
+    ident = ref.removeprefix(PREFIX)
+    local = []
+    if previous:
+        identity, local = previous_snapshot(previous)
+        if identity.get("sourceRef") != ref:
+            raise ValueError("无法识别书库里的番茄版本。")
+    volumes, chapters = (
+        directory(ident, book["chapter_count"], set(local))
+        if local
+        else directory(ident, book["chapter_count"])
+    )
+    remote = [chapter["itemId"] for chapter in chapters]
+    if remote[: len(local)] != local:
+        raise ValueError("番茄调整了旧章节的顺序，请保留当前版本。")
+    ids = remote[len(local) :]
+    if not ids:
+        return None
+    checkpoint = checkpoint if checkpoint is not None else {}
+    if checkpoint.get("ids") != ids:
+        checkpoint.clear()
+        checkpoint.update(ids=ids, bodies={})
+    received = checkpoint["bodies"]
+    rejected = set()
+
+    def receive(batch, result):
+        for item in batch:
+            if body := chapter_body(result.get(item)):
+                received[item] = body
+                rejected.discard(item)
+            elif result.get(item):
+                rejected.add(item)
+        progress(len(received), len(ids))
+
+    progress(len(received), len(ids))
+    try:
+        with closing(FanqieAppApi(timeout=15, cache_path=None, max_devices=1)) as app:
+            app.session.max_redirects = 0
+            probes = list(dict.fromkeys([ids[0], ids[len(ids) // 2], ids[-1]]))
+            app.fetch_chapters(
+                [item for item in probes if item not in received],
+                ident,
+                on_batch=receive,
+                max_rounds=2,
+            )
+            if all(item in received for item in probes):
+                remaining = [item for item in ids if item not in received]
+                app.fetch_chapters(remaining, ident, on_batch=receive, max_rounds=2)
+    except (AppApiError, OSError, ValueError):
+        if received:
+            raise ValueError(
+                f"番茄下载中断，已取得 {len(received)} / {len(ids)} 章。"
+            ) from None
+        raise ValueError("番茄正文暂不可用，请稍后重试。") from None
+    pending_probes = set(probes) - received.keys()
+    if pending_probes:
+        issue = (
+            "返回的抽查正文无法识别"
+            if pending_probes & rejected
+            else "未返回抽查章节的正文"
+        )
+        raise ValueError(
+            f"番茄{issue}，已取得 {len(received)} / {len(ids)} 章，暂未导入。"
+        )
+    missing_ids = set(ids) - received.keys()
+    missing = [
+        chapter["title"] for chapter in chapters if chapter["itemId"] in missing_ids
+    ]
+    if missing:
+        examples = "、".join(missing[:3])
+        issue = "缺失或无法识别" if rejected & missing_ids else "缺少"
+        raise ValueError(
+            f"只取得 {len(received)} / {len(ids)} 章，{issue}《{examples}》等正文。"
+        )
+    hashes = {
+        hashlib.sha256(re.sub(r"\s+", "", "".join(body)).encode()).digest()
+        for body in received.values()
+    }
+    if len(hashes) != len(ids):
+        received.clear()
+        progress(0, len(ids))
+        raise ValueError("番茄返回了重复的章节正文，请稍后重试。")
+    destination.mkdir(parents=True, exist_ok=False)
+    return write_epub(
+        destination / "fanqie.epub", book, volumes, received, previous=previous
+    )
+
+
+def write_epub(path, book, volumes, bodies, *, previous=None):
+    title, author = escape(book["title"]), escape(book["author"])
+    ident = book["ref"].removeprefix(PREFIX)
+    manifest = [
+        '<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>'
+    ]
+    spine, toc = [], []
+    with (
+        ZipFile(previous) if previous else nullcontext() as old,
+        ZipFile(path, "w") as archive,
+    ):
+
+        def write(name, text, compression=ZIP_DEFLATED):
+            archive.writestr(ZipInfo(name), text, compress_type=compression)
+
+        write("mimetype", "application/epub+zip", 0)
+        write(
+            "META-INF/container.xml",
+            '<container xmlns="urn:oasis:names:tc:opendocument:xmlns:container" version="1.0"><rootfiles><rootfile full-path="EPUB/book.opf" media-type="application/oebps-package+xml"/></rootfiles></container>',
+        )
+        cover = None
+        if old and "EPUB/cover.jpg" in old.namelist():
+            cover = old.read("EPUB/cover.jpg")
+        elif book.get("cover"):
+            try:
+                _, data = cover_image(book["cover"])
+                with Image.open(BytesIO(data)) as image:
+                    image.thumbnail((500, 750))
+                    output = BytesIO()
+                    image.convert("RGB").save(output, format="JPEG", quality=90)
+                    cover = output.getvalue()
+            except (ValueError, OSError, Image.DecompressionBombError):
+                pass
+        if cover:
+            write("EPUB/cover.jpg", cover)
+            manifest.append(
+                '<item id="cover" href="cover.jpg" media-type="image/jpeg" properties="cover-image"/>'
+            )
+        for volume, chapters in volumes:
+            links = []
+            for chapter in chapters:
+                item = chapter["itemId"]
+                name, chapter_title = f"c{item}.xhtml", escape(chapter["title"])
+                if old and item not in bodies:
+                    write(f"EPUB/{name}", old.read(f"EPUB/{name}"))
+                else:
+                    paragraphs = "".join(
+                        f"<p>{escape(line)}</p>" for line in bodies[item]
+                    )
+                    write(
+                        f"EPUB/{name}",
+                        f'<html xmlns="{XHTML}" xml:lang="zh"><head><title>{chapter_title}</title></head><body><h1>{chapter_title}</h1>{paragraphs}</body></html>',
+                    )
+                manifest.append(
+                    f'<item id="c{item}" href="{name}" media-type="application/xhtml+xml"/>'
+                )
+                spine.append(f'<itemref idref="c{item}"/>')
+                links.append(f'<li><a href="{name}">{chapter_title}</a></li>')
+            listing = "".join(links)
+            toc.append(
+                f"<li><span>{escape(volume)}</span><ol>{listing}</ol></li>"
+                if volume
+                else listing
+            )
+        write(
+            "EPUB/nav.xhtml",
+            f'<html xmlns="{XHTML}" xmlns:epub="http://www.idpf.org/2007/ops" xml:lang="zh"><head><title>目录</title></head><body><nav epub:type="toc" id="toc"><h1>目录</h1><ol>{"".join(toc)}</ol></nav></body></html>',
+        )
+        serial = book.get("serial")
+        serial_meta = (
+            f'<meta property="pb:serial">{int(serial)}</meta>'
+            if serial is not None
+            else ""
+        )
+        write(
+            "EPUB/book.opf",
+            f"""<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="book-id" prefix="pb: https://pagebetween.app/epub#">
+<metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+<dc:identifier id="book-id">{SITE}/page/{ident}</dc:identifier><dc:title>{title}</dc:title>
+<dc:creator>{author}</dc:creator><dc:language>zh</dc:language>
+<meta property="dcterms:modified">2000-01-01T00:00:00Z</meta>{serial_meta}</metadata>
+<manifest>{"".join(manifest)}</manifest><spine>{"".join(spine)}</spine></package>""",
+        )
+    return path

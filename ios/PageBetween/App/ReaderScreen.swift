@@ -498,7 +498,7 @@ struct ReaderScreen: View {
                             }
                         }
                         appearanceSlider("字号", value: $reader.fontScale, range: 70...200, step: 10, display: "\(Int(reader.fontScale))%")
-                        Picker("字体", selection: $reader.fontFamily) { Text("原书").tag(""); Text("宋体").tag("Songti SC"); Text("苹方").tag("PingFang SC"); Text("Georgia").tag("Georgia") }.onChange(of: reader.fontFamily) { reader.apply() }
+                        ReaderFormPicker("字体", selection: $reader.fontFamily, options: [("", "原书"), ("Songti SC", "宋体"), ("PingFang SC", "苹方"), ("Georgia", "Georgia")]).onChange(of: reader.fontFamily) { reader.apply() }
                         appearanceSlider("行距", value: $reader.lineHeight, range: 1.4...2.2, step: 0.05, display: String(format: "%.2f", reader.lineHeight))
                         appearanceSlider("页边距", value: $reader.pageMargins, range: 0.5...2, step: 0.1, display: String(format: "%.1f", reader.pageMargins))
                     }
@@ -508,7 +508,7 @@ struct ReaderScreen: View {
                     }
                 }
             }
-            .navigationTitle("本书阅读设置").navigationBarTitleDisplayMode(.inline)
+            .readerFormCanvas().navigationTitle("本书阅读设置").navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("完成") { appearance = false } }
         }.presentationDetents([.height(440), .large]).presentationDragIndicator(.visible)
     }

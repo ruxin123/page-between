@@ -131,7 +131,12 @@ def path_for(url):
     return safe_target(BOOK_ROOT, path.path[len(prefix) :], BOOK_ROOT)
 
 
-def epub_metadata(content):
+def epub_metadata(content, *, published_content=None):
+    content = content.resolve()
+
+    def resource_url(path):
+        return url_for(published_content / path.relative_to(content) if published_content is not None else path)
+
     container = etree.parse(str(content / "META-INF/container.xml"), XML)
     opf_path = safe_target(
         content,
@@ -165,7 +170,7 @@ def epub_metadata(content):
         chapters.append(
             {
                 "title": title or f"第 {len(chapters) + 1} 页",
-                "url": url_for(path),
+                "url": resource_url(path),
                 "characters": max(1, characters),
                 "body": "",
             }
@@ -298,7 +303,7 @@ def epub_metadata(content):
             None,
         )
     cover_url = (
-        url_for(safe_target(opf_path.parent, cover.get("href"), content))
+        resource_url(safe_target(opf_path.parent, cover.get("href"), content))
         if cover is not None
         else None
     )
@@ -316,6 +321,11 @@ def epub_metadata(content):
         "toc": toc,
         "tocSource": toc_source,
     }
+    if opf_path.relative_to(content).as_posix() == "EPUB/book.opf":
+        from fanqie_source import package_source
+
+        identity, _ = package_source(package.getroot())
+        metadata.update(identity)
     marker = content / "META-INF/page-between.json"
     if marker.is_file() and marker.stat().st_size <= 100000:
         try:

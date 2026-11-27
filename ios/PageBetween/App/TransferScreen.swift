@@ -23,7 +23,7 @@ struct TransferScreen: View {
                 } footer: { Text("合并书籍和阅读记录，保留已有进度与排版。服务密钥不会迁移。") }
                 if busy { ProgressView() }
                 if !message.isEmpty { Text(message) }
-            }.navigationTitle("设备迁移").navigationBarTitleDisplayMode(.inline)
+            }.readerFormCanvas().navigationTitle("设备迁移").navigationBarTitleDisplayMode(.inline)
                 .toolbar { Button("完成") { dismiss() }.disabled(busy) }
                 .fileImporter(isPresented: $choosing, allowedContentTypes: [UTType("local.pagebetween.transfer") ?? .item]) { result in
                     switch result { case .success(let url): perform { try await importBooks(url) }; case .failure(let error): message = error.localizedDescription }

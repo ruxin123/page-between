@@ -185,7 +185,7 @@ async function shortcutPreferences(browser, failures) {
     await page.locator("#palm-settings").click();
     const control = page.locator('#quick-settings [data-pref="palmKeys"]');
     const before = await pageNumber(page, false);
-    await control.selectOption("letters");
+    await control.selectOption("letters", { force: true });
     await page.waitForFunction(() =>
       window.shortcutMessages.some((value) => value.reader?.keys === "letters"),
     );
@@ -195,7 +195,7 @@ async function shortcutPreferences(browser, failures) {
       before,
       "Changing shortcuts must not reflow or move the reading position.",
     );
-    await control.selectOption("off");
+    await control.selectOption("off", { force: true });
     await page.waitForFunction(
       () => window.shortcutMessages.at(-1)?.reader?.keys === "off",
     );
@@ -206,7 +206,7 @@ async function shortcutPreferences(browser, failures) {
     await page.keyboard.press("ArrowRight");
     await turned(page, false, before);
     await page.locator("#palm-settings").click();
-    await control.selectOption("letters");
+    await control.selectOption("letters", { force: true });
     await page.waitForFunction(
       () => window.shortcutMessages.at(-1)?.reader?.keys === "letters",
     );
@@ -270,7 +270,7 @@ async function shortcutPreferences(browser, failures) {
     );
     await page.locator("#palm-settings").click();
     assert.equal(await control.inputValue(), "off");
-    await control.selectOption("arrows");
+    await control.selectOption("arrows", { force: true });
     await page.waitForFunction(
       () => window.shortcutMessages.at(-1)?.reader?.keys === "arrows",
     );

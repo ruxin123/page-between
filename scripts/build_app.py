@@ -80,6 +80,7 @@ def build(demo=False):
     for source, binary in (
         ("OCR.swift", "ocr-page"),
         ("Secrets.swift", "service-secrets"),
+        ("SearchEmbedding.swift", "search-embedding"),
     ):
         if binary == "service-secrets":
             digest = hashlib.sha256((ROOT / "native" / source).read_bytes()).hexdigest()
@@ -188,7 +189,7 @@ def build(demo=False):
         "CFBundlePackageType": "APPL",
         "CFBundleIconFile": "App.icns",
         "CFBundleShortVersionString": "0.5.37",
-        "CFBundleVersion": "261",
+        "CFBundleVersion": "270",
         "PageBetweenSecretsSourceSHA256": digest,
         "NSHighResolutionCapable": True,
         "PageBetweenDemo": demo,
@@ -229,6 +230,8 @@ def build(demo=False):
     notices.mkdir()
     for name in ("THIRD_PARTY_NOTICES.md", "FONTS.md"):
         shutil.copyfile(ROOT / name, notices / name)
+    (notices / "vendor").mkdir()
+    shutil.copyfile(ROOT / "vendor/fanqie-LICENSE.txt", notices / "vendor/fanqie-LICENSE.txt")
     licenses = []
     for distribution in importlib.metadata.distributions():
         for file in distribution.files or []:

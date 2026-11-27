@@ -21,7 +21,7 @@ struct ImportScreen: View {
                     } header: { Text(item.url.lastPathComponent).textCase(nil) }
                 }
             }
-            .navigationTitle("导入书籍").navigationBarTitleDisplayMode(.inline)
+            .readerFormCanvas().navigationTitle("导入书籍").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) { Button("导入") { let choices = draft.items; dismiss(); confirm(choices) }.disabled(draft.items.isEmpty) }

@@ -10,7 +10,7 @@
     />
     <title>页间 · 书库</title>
     <link rel="icon" href="/assets/favicon.svg" />
-    <link rel="stylesheet" href="/layout.css?v=2.60" />
+    <link rel="stylesheet" href="/layout.css?v=2.63" />
   </head>
   <body data-theme="paper" data-view="library">
     <div id="startup" class="startup" role="status" aria-label="正在打开书库">
@@ -62,11 +62,11 @@
           <div class="library-tools">
             <div class="filter-chips" id="shelf-filters">
               <button data-filter="all" aria-pressed="true">所有类型</button
-              ><button data-filter="pinned" aria-pressed="false">常读 ★</button
+              ><button data-filter="pinned" aria-pressed="false">常读</button
               ><button data-filter="小说" aria-pressed="false">小说</button
               ><button data-filter="学习" aria-pressed="false">学习</button>
             </div>
-            <label class="library-search"
+            <label class="search-field library-search"
               ><i data-icon="search"></i
               ><input
                 id="library-search"
@@ -506,7 +506,7 @@
             <i data-icon="close"></i>
           </button>
         </div>
-        <label class="toc-search"
+        <label class="search-field toc-search"
           ><i data-icon="search"></i
           ><input
             id="toc-search"
@@ -764,9 +764,9 @@
         </section>
       </div>
     </aside>
-    <dialog id="knowledge-dialog" class="knowledge-dialog" aria-labelledby="knowledge-heading">
-      <header class="aside-head">
-        <strong id="knowledge-heading">书内检索与引用</strong
+    <dialog id="knowledge-dialog" class="modal-shell knowledge-dialog" aria-labelledby="knowledge-heading">
+      <header class="dialog-heading">
+        <h2 id="knowledge-heading">查书内</h2
         ><button
           id="knowledge-close"
           class="icon-button"
@@ -775,25 +775,30 @@
           <i data-icon="close"></i>
         </button>
       </header>
-      <form id="knowledge-form" class="knowledge-form">
-        <label for="knowledge-query" class="visually-hidden">书内搜索</label>
-        <div>
-          <input
-            id="knowledge-query"
-            type="search"
-            maxlength="6000"
-            placeholder="术语、原文或定理编号"
-          /><button class="primary-button" type="submit">查找</button>
+      <div class="dialog-body">
+        <form id="knowledge-form" class="knowledge-form">
+          <label for="knowledge-query" class="visually-hidden">书内搜索</label>
+          <div>
+            <input
+              id="knowledge-query"
+              type="search"
+              maxlength="6000"
+              placeholder="人物、原文、公式或问题"
+            /><button class="primary-button" type="submit">查找</button>
+          </div>
+          <div class="knowledge-actions">
+            <label class="knowledge-scope">
+              <input id="knowledge-previous" type="checkbox" title="取消勾选后查全书" />截至当前位置
+            </label>
+            <button id="knowledge-recap-button" class="secondary-button" type="button" title="用已配置的 AI 根据原文回顾" disabled>AI 回顾</button>
+          </div>
+        </form>
+        <p id="knowledge-status" class="setting-note" role="status"></p>
+        <div class="knowledge-results">
+          <section id="knowledge-recap" aria-label="AI 回顾" aria-live="polite" hidden></section>
+          <div id="knowledge-results"></div>
         </div>
-        <label class="knowledge-scope"
-          ><input
-            id="knowledge-previous"
-            type="checkbox"
-          />仅限前文</label
-        >
-      </form>
-      <p id="knowledge-status" class="setting-note" role="status"></p>
-      <div id="knowledge-results" class="knowledge-results"></div>
+      </div>
     </dialog>
     <aside
       id="question-panel"
@@ -871,7 +876,7 @@
       </div>
     </aside>
 
-    <dialog id="import-dialog" class="import-dialog" aria-labelledby="import-heading">
+    <dialog id="import-dialog" class="modal-shell import-dialog" aria-labelledby="import-heading">
       <form method="dialog" class="dialog-heading">
         <div>
           <h2 id="import-heading">导入书籍</h2>
@@ -880,7 +885,7 @@
           <i data-icon="close"></i>
         </button>
       </form>
-      <div class="import-body">
+      <div class="dialog-body import-body">
         <label class="drop-zone" id="drop-zone"
           ><input id="file-input" type="file" multiple hidden /><span
             class="drop-icon"
@@ -892,13 +897,14 @@
         <div id="import-result" class="import-result" role="status"></div>
       </div>
       <div class="dialog-footer">
-        <span id="import-count"></span
-        ><button class="secondary-button" id="import-library" hidden>回到书库</button><button class="primary-button" id="import-submit" disabled>
-          导入书籍
-        </button>
+        <span id="import-count"></span>
+        <div class="dialog-actions">
+          <button class="secondary-button" id="import-library" hidden>回到书库</button>
+          <button class="primary-button" id="import-submit" disabled>导入书籍</button>
+        </div>
       </div>
     </dialog>
-    <dialog id="jobs-dialog" class="jobs-dialog" aria-labelledby="jobs-title">
+    <dialog id="jobs-dialog" class="modal-shell jobs-dialog" aria-labelledby="jobs-title">
       <form method="dialog" class="dialog-heading">
         <div>
           <h2 id="jobs-title">导入与处理</h2>
@@ -907,73 +913,82 @@
           <i data-icon="close"></i>
         </button>
       </form>
-      <div class="jobs-body">
+      <div class="dialog-body jobs-body">
         <div id="import-jobs" class="job-list"></div>
         <details class="inline-help">
           <summary>支持的格式</summary>
           <div class="formats-note" id="formats-note"></div>
         </details>
       </div>
-      <div class="dialog-footer">
-        <span></span
-        ><button class="primary-button" id="imports-add">
+      <div class="dialog-footer dialog-footer-end">
+        <button class="primary-button" id="imports-add">
           <i data-icon="plus"></i>导入书籍
         </button>
       </div>
     </dialog>
-    <dialog id="book-dialog" class="book-dialog" aria-labelledby="book-heading">
+    <dialog id="book-dialog" class="modal-shell book-dialog" aria-labelledby="book-heading">
       <form method="dialog" class="dialog-heading">
-        <h2 id="book-heading">书籍设置</h2>
+        <div class="dialog-title">
+          <h2 id="book-heading">书籍设置</h2>
+          <p id="book-details" class="dialog-meta"></p>
+        </div>
         <button class="icon-button" aria-label="关闭书籍设置">
           <i data-icon="close"></i>
         </button>
       </form>
-      <div id="book-form" class="book-form"></div>
-      <button id="book-remove" class="secondary-button danger-button">
-        删除书籍…
-      </button>
+      <div class="dialog-body">
+        <div id="book-form" class="book-fields"></div>
+        <div class="book-tools">
+          <button id="book-cloud" class="ghost-button" hidden>保存并处理…</button>
+          <button id="book-chapters" class="ghost-button" hidden>调整章节…</button>
+        </div>
+        <p id="book-save-note" role="status"></p>
+      </div>
       <div class="dialog-footer">
-        <span id="book-save-note"></span
-        ><button id="book-cloud" class="secondary-button" hidden>
-          保存并处理…</button
-        ><button id="book-export" class="secondary-button">导出 EPUB…</button
-        ><button id="book-chapters" class="secondary-button" hidden>
-          调整章节…</button
-        ><button id="book-save" class="primary-button">保存设置</button>
+        <button id="book-remove" class="danger-button"><i data-icon="trash"></i>删除书籍…</button>
+        <div class="dialog-actions">
+          <button id="book-export" class="secondary-button">导出 EPUB…</button>
+          <button id="book-save" class="primary-button">保存设置</button>
+        </div>
       </div>
     </dialog>
     <dialog
       id="book-remove-dialog"
-      class="book-dialog"
+      class="modal-shell book-dialog"
       aria-labelledby="book-remove-heading"
     >
-      <div class="dialog-heading"><h2 id="book-remove-heading">删除书籍？</h2></div>
-      <div class="book-form">
+      <form method="dialog" class="dialog-heading">
+        <h2 id="book-remove-heading">删除书籍？</h2>
+        <button class="icon-button" aria-label="关闭删除确认">
+          <i data-icon="close"></i>
+        </button>
+      </form>
+      <div class="dialog-body">
         <p id="book-remove-title"></p>
         <p id="book-remove-error" role="status"></p>
       </div>
-      <div class="dialog-footer">
-        <button id="book-remove-cancel" class="secondary-button">取消</button
-        ><button id="book-remove-confirm" class="primary-button">移至最近删除</button>
+      <div class="dialog-footer dialog-footer-end">
+        <button id="book-remove-cancel" class="secondary-button" autofocus>取消</button
+        ><button id="book-remove-confirm" class="danger-button">移至最近删除</button>
       </div>
     </dialog>
     <dialog
       id="removed-books-dialog"
-      class="book-dialog"
+      class="modal-shell book-dialog"
       aria-labelledby="removed-books-heading"
     >
       <form method="dialog" class="dialog-heading">
         <h2 id="removed-books-heading">最近删除</h2>
-        <button class="icon-button" aria-label="关闭最近删除">×</button>
+        <button class="icon-button" aria-label="关闭最近删除"><i data-icon="close"></i></button>
       </form>
-      <div class="book-form">
+      <div class="dialog-body">
         <div id="removed-books-list"></div>
         <p id="removed-books-status" role="status"></p>
       </div>
     </dialog>
     <dialog
       id="chapters-dialog"
-      class="chapters-dialog"
+      class="modal-shell chapters-dialog"
       aria-labelledby="chapters-heading"
     >
       <form method="dialog" class="dialog-heading">
@@ -982,202 +997,210 @@
           <i data-icon="close"></i>
         </button>
       </form>
-      <div class="chapters-intro">
-        <strong id="chapters-book"></strong>
-      </div>
-      <div class="chapters-editor">
-        <nav id="chapters-browser" aria-label="选择要调整的章节">
-          <input
-            id="chapters-search"
-            type="search"
-            placeholder="查找章节"
-            aria-label="查找要调整的章节"
-          />
-          <div id="chapters-list" class="chapters-list"></div>
-        </nav>
-        <form id="chapters-form">
-          <fieldset id="chapters-controls">
-            <legend id="chapters-current"></legend>
-            <blockquote id="chapters-preview" hidden></blockquote>
-            <label
-              >章节标题<input
-                id="chapters-title"
-                type="text"
-                required
-                maxlength="120"
-            /></label>
-            <div class="chapters-actions">
-              <button id="chapters-save" class="primary-button">保存标题</button
-              ><button
-                id="chapters-merge"
-                type="button"
-                class="secondary-button"
-              >
-                合并到上一章
-              </button>
-            </div>
-          </fieldset>
-        </form>
-      </div>
-      <div id="chapters-restore" class="chapters-restore">
-        <button id="chapters-undo" class="secondary-button">
-          恢复上一版目录
-        </button>
-        <details id="chapters-reset">
-          <summary>重新识别目录</summary>
-          <p class="setting-note">
-            将替换当前目录，可恢复上一版。
-          </p>
-          <button id="chapters-auto" class="secondary-button">
-            重新识别目录
+      <div class="dialog-body">
+        <div class="chapters-intro">
+          <strong id="chapters-book"></strong>
+        </div>
+        <div class="chapters-editor">
+          <nav id="chapters-browser" aria-label="选择要调整的章节">
+            <input
+              id="chapters-search"
+              type="search"
+              placeholder="查找章节"
+              aria-label="查找要调整的章节"
+            />
+            <div id="chapters-list" class="chapters-list"></div>
+          </nav>
+          <form id="chapters-form">
+            <fieldset id="chapters-controls">
+              <legend id="chapters-current"></legend>
+              <blockquote id="chapters-preview" hidden></blockquote>
+              <label
+                >章节标题<input
+                  id="chapters-title"
+                  type="text"
+                  required
+                  maxlength="120"
+              /></label>
+              <div class="chapters-actions">
+                <button id="chapters-save" class="primary-button">保存标题</button
+                ><button
+                  id="chapters-merge"
+                  type="button"
+                  class="secondary-button"
+                >
+                  合并到上一章
+                </button>
+              </div>
+            </fieldset>
+          </form>
+        </div>
+        <div id="chapters-restore" class="chapters-restore">
+          <button id="chapters-undo" class="secondary-button">
+            恢复上一版目录
           </button>
-        </details>
+          <details id="chapters-reset">
+            <summary>重新识别目录</summary>
+            <p class="setting-note">
+              将替换当前目录，可恢复上一版。
+            </p>
+            <button id="chapters-auto" class="secondary-button">
+              重新识别目录
+            </button>
+          </details>
+        </div>
+        <p
+          id="chapters-status"
+          class="chapters-status"
+          role="status"
+          aria-live="polite"
+        ></p>
       </div>
-      <p
-        id="chapters-status"
-        class="chapters-status"
-        role="status"
-        aria-live="polite"
-      ></p>
     </dialog>
-    <dialog id="export-dialog" class="book-dialog" aria-labelledby="export-heading">
+    <dialog id="export-dialog" class="modal-shell book-dialog" aria-labelledby="export-heading">
       <form method="dialog" class="dialog-heading">
         <h2 id="export-heading">导出 EPUB</h2>
         <button class="icon-button" aria-label="关闭导出">
           <i data-icon="close"></i>
         </button>
       </form>
-      <form id="export-form" class="book-form">
-        <strong id="export-book-title"></strong>
-        <p id="export-policy" class="setting-note"></p>
-        <div id="export-pages-row">
-          <label
-            >PDF 文件页序<input
-              id="export-pages"
-              placeholder="例如 29-34 或 2,5-8"
-              maxlength="2000"
-          /></label>
-          <div class="service-actions">
-            <button id="export-known" class="secondary-button" type="button">
-              已解析页</button
-            ><button id="export-all" class="secondary-button" type="button">
-              整本
-            </button>
+      <form id="export-form" class="modal-form">
+        <div class="dialog-body">
+          <strong id="export-book-title"></strong>
+          <p id="export-policy" class="setting-note"></p>
+          <div id="export-pages-row">
+            <label class="dialog-field"
+              >PDF 文件页序<input
+                id="export-pages"
+                placeholder="例如 29-34 或 2,5-8"
+                maxlength="2000"
+            /></label>
+            <div class="service-actions">
+              <button id="export-known" class="secondary-button" type="button">
+                已解析页</button
+              ><button id="export-all" class="secondary-button" type="button">
+                整本
+              </button>
+            </div>
           </div>
+          <p id="export-status" class="setting-note" role="status"></p>
         </div>
-        <p id="export-status" class="setting-note" role="status"></p>
-        <button id="export-submit" class="primary-button" type="submit">
-          保存 EPUB
-        </button>
+        <div class="dialog-footer dialog-footer-end">
+          <button id="export-submit" class="primary-button" type="submit">
+            保存 EPUB
+          </button>
+        </div>
       </form>
     </dialog>
-    <dialog id="cloud-dialog" class="book-dialog cloud-dialog" aria-labelledby="cloud-heading">
+    <dialog id="cloud-dialog" class="modal-shell book-dialog cloud-dialog" aria-labelledby="cloud-heading">
       <form method="dialog" class="dialog-heading">
         <h2 id="cloud-heading">文档处理</h2>
         <button class="icon-button" aria-label="关闭文档处理">
           <i data-icon="close"></i>
         </button>
       </form>
-      <p id="cloud-book-title" class="cloud-book-title"></p>
-      <section
-        class="document-process-section"
-        aria-labelledby="local-preparation-heading"
-      >
-        <div class="document-process-heading">
-          <h3 id="local-preparation-heading">本机文字</h3>
-          <span id="local-preparation-count"></span>
-        </div>
-        <progress
-          id="local-preparation-progress"
-          aria-label="本地划词准备进度"
-          max="1"
-          value="0"
-        ></progress>
-        <p id="local-preparation-status" class="setting-note" role="status">
-          正在读取准备进度…
-        </p>
-        <div class="document-process-actions">
-          <button type="button" id="local-prepare-all" class="secondary-button">
-            提前准备整本</button
-          ><button
-            type="button"
-            id="local-prepare-pause"
-            class="secondary-button"
-            hidden
-          >
-            暂停整本准备
-          </button>
-        </div>
-      </section>
-      <section
-        class="document-process-section"
-        aria-labelledby="cloud-processing-heading"
-      >
-        <div class="document-process-heading">
-          <h3 id="cloud-processing-heading">公式与表格</h3>
-          <span id="cloud-progress-count"></span>
-        </div>
-        <progress
-          id="cloud-progress"
-          aria-label="MinerU 内容增强进度"
-          max="1"
-          value="0"
-        ></progress>
-        <p id="cloud-job-status" class="setting-note" role="status"></p>
-        <div class="document-process-actions">
-          <button type="button" id="cloud-fill" class="primary-button" disabled>
-            补全未解析页</button
-          ><button
-            type="button"
-            id="cloud-resume"
-            class="secondary-button"
-            hidden
-          >
-            继续原任务</button
-          ><button
-            type="button"
-            id="cloud-pause"
-            class="secondary-button"
-            hidden
-          >
-            暂停云解析
-          </button>
-        </div>
-        <p class="setting-note">所选页将上传至 MinerU。</p>
-        <details id="cloud-advanced" class="processing-advanced">
-          <summary>页段与重新解析</summary>
-        <form id="cloud-form" class="cloud-form">
-          <label class="service-field"
-            >PDF 文件页序<input
-              id="cloud-pages"
-              required
-              maxlength="2000"
-              placeholder="例如 29-34 或 2,5-8" /></label>
-          <div class="cloud-range-actions">
-            <button type="button" id="cloud-current" class="secondary-button">
-              当前页附近</button
-            ><button type="button" id="cloud-all" class="secondary-button">
-              整本
+      <div class="dialog-body">
+        <p id="cloud-book-title" class="cloud-book-title"></p>
+        <section
+          class="document-process-section"
+          aria-labelledby="local-preparation-heading"
+        >
+          <div class="document-process-heading">
+            <h3 id="local-preparation-heading">本机文字</h3>
+            <span id="local-preparation-count"></span>
+          </div>
+          <progress
+            id="local-preparation-progress"
+            aria-label="本地划词准备进度"
+            max="1"
+            value="0"
+          ></progress>
+          <p id="local-preparation-status" class="setting-note" role="status">
+            正在读取准备进度…
+          </p>
+          <div class="document-process-actions">
+            <button type="button" id="local-prepare-all" class="secondary-button">
+              提前准备整本</button
+            ><button
+              type="button"
+              id="local-prepare-pause"
+              class="secondary-button"
+              hidden
+            >
+              暂停整本准备
             </button>
           </div>
-          <label class="setting-check"
-            >重新提交解析<input id="cloud-fresh" type="checkbox"
-          /></label>
-
-
-          <div class="cloud-footer">
-            <button class="primary-button" id="cloud-start" type="submit">
-              开始解析
+        </section>
+        <section
+          class="document-process-section"
+          aria-labelledby="cloud-processing-heading"
+        >
+          <div class="document-process-heading">
+            <h3 id="cloud-processing-heading">公式与表格</h3>
+            <span id="cloud-progress-count"></span>
+          </div>
+          <progress
+            id="cloud-progress"
+            aria-label="MinerU 内容增强进度"
+            max="1"
+            value="0"
+          ></progress>
+          <p id="cloud-job-status" class="setting-note" role="status"></p>
+          <div class="document-process-actions">
+            <button type="button" id="cloud-fill" class="primary-button" disabled>
+              补全未解析页</button
+            ><button
+              type="button"
+              id="cloud-resume"
+              class="secondary-button"
+              hidden
+            >
+              继续原任务</button
+            ><button
+              type="button"
+              id="cloud-pause"
+              class="secondary-button"
+              hidden
+            >
+              暂停云解析
             </button>
           </div>
-        </form>
-        </details>
-        <p id="cloud-status" class="setting-note" role="status"></p>
-        <a id="cloud-settings" href="#/settings/mineru">MinerU 设置</a>
-      </section>
+          <p class="setting-note">所选页将上传至 MinerU。</p>
+          <details id="cloud-advanced" class="processing-advanced">
+            <summary>页段与重新解析</summary>
+          <form id="cloud-form" class="cloud-form">
+            <label class="service-field"
+              >PDF 文件页序<input
+                id="cloud-pages"
+                required
+                maxlength="2000"
+                placeholder="例如 29-34 或 2,5-8" /></label>
+            <div class="cloud-range-actions">
+              <button type="button" id="cloud-current" class="secondary-button">
+                当前页附近</button
+              ><button type="button" id="cloud-all" class="secondary-button">
+                整本
+              </button>
+            </div>
+            <label class="setting-check"
+              >重新提交解析<input id="cloud-fresh" type="checkbox"
+            /></label>
+
+
+            <div class="cloud-footer">
+              <button class="primary-button" id="cloud-start" type="submit">
+                开始解析
+              </button>
+            </div>
+          </form>
+          </details>
+          <p id="cloud-status" class="setting-note" role="status"></p>
+          <a id="cloud-settings" href="#/settings/mineru">MinerU 设置</a>
+        </section>
+      </div>
     </dialog>
-    <dialog id="page-dialog" class="book-dialog" aria-labelledby="page-jump-heading">
-      <form id="page-jump-form">
+    <dialog id="page-dialog" class="modal-shell book-dialog" aria-labelledby="page-jump-heading">
+      <form id="page-jump-form" class="modal-form">
         <div class="dialog-heading">
           <h2 id="page-jump-heading">跳到这里</h2>
           <button
@@ -1189,8 +1212,8 @@
             <i data-icon="close"></i>
           </button>
         </div>
-        <div class="book-form">
-          <label
+        <div class="dialog-body">
+          <label class="dialog-field"
             ><span id="page-jump-label">页码</span
             ><input
               id="page-jump-input"

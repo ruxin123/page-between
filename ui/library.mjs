@@ -23,12 +23,59 @@ export function resumableBook(books, positions, preferred) {
 }
 
 export function cover(book, small = false) {
+  const study = book.shelf === "学习";
   const palette = Array.from(book.title || "间").reduce((value, character) => (value * 31 + character.codePointAt(0)) >>> 0, 0) % 4;
-  return `<div data-palette="${palette}" class="book-cover ${book.shelf === "学习" ? "cover-study" : ""} ${small ? "small-cover" : ""}">${
-    book.cover
-      ? `<img src="${escapeHTML(book.cover)}" alt="${escapeHTML(book.title)}封面" loading="lazy">`
-      : `<span class="cover-title ${book.title.length > 36 ? "long-title" : ""}">${escapeHTML(book.title)}</span><span class="cover-author">${escapeHTML(book.author)}</span>`
-  }</div>`;
+  let content;
+  if (book.cover) content = `<img src="${escapeHTML(book.cover)}" alt="" loading="lazy">`;
+  else if (small) content = study ? "" : icon("pages");
+  else content = `<span class="cover-title ${book.title.length > 36 ? "long-title" : ""}">${escapeHTML(book.title)}</span><span class="cover-author">${escapeHTML(book.author)}</span>`;
+  return `<div data-palette="${palette}" class="book-cover${study ? " cover-study" : ""}${small ? " small-cover" : ""}" aria-hidden="true">${content}</div>`;
+}
+
+// Trim a white mat only when it surrounds a substantial, near-solid rectangle.
+export function coverBounds(pixels, size) {
+  let left = size, top = size, right = 0, bottom = 0, painted = 0;
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const i = (y * size + x) * 4;
+      if (pixels[i + 3] < 245 || Math.min(pixels[i], pixels[i + 1], pixels[i + 2]) >= 245) continue;
+      left = Math.min(left, x);
+      top = Math.min(top, y);
+      right = Math.max(right, x + 1);
+      bottom = Math.max(bottom, y + 1);
+      painted++;
+    }
+  }
+  const width = right - left, height = bottom - top;
+  if (Math.min(left, top, size - right, size - bottom) < size * 0.04 ||
+      Math.min(width, height) < size * 0.55 || painted < width * height * 0.85) return null;
+  // Inset enough to cover the white corners of slightly angled book photos.
+  const inset = Math.round(size * 0.04);
+  return { x: (left + inset) / size, y: (top + inset) / size, width: (width - 2 * inset) / size, height: (height - 2 * inset) / size };
+}
+
+function cropCover(image, doc) {
+  const size = 96;
+  const canvas = doc.createElement("canvas");
+  canvas.width = canvas.height = size;
+  const context = canvas.getContext("2d");
+  if (!context) return;
+  context.drawImage(image, 0, 0, size, size);
+  let bounds;
+  try { bounds = coverBounds(context.getImageData(0, 0, size, size).data, size); }
+  catch { return; }
+  if (!bounds) return;
+  const ratio = (3 / 4) * image.naturalHeight / image.naturalWidth;
+  const width = Math.min(bounds.width, bounds.height * ratio);
+  const height = Math.min(bounds.height, bounds.width / ratio);
+  const x = bounds.x + (bounds.width - width) / 2;
+  const y = bounds.y + (bounds.height - height) / 2;
+  Object.assign(image.style, {
+    width: `${100 / width}%`,
+    height: `${100 / height}%`,
+    left: `${-100 * x / width}%`,
+    top: `${-100 * y / height}%`,
+  });
 }
 
 // Filtering hides keyed cards; changing a star never replaces its focused button or image.
@@ -67,11 +114,14 @@ export function nextVisibleCard(cards, previous) {
 export function createLibraryView(doc) {
   const $ = (id) => doc.getElementById(id);
   const cards = new Map();
+  $("library-view").addEventListener("load", ({ target }) => {
+    if (target.matches?.(".book-cover img") && target.naturalWidth) cropCover(target, doc);
+  }, true);
   let continueSignature;
   function createCard() {
     const card = doc.createElement("article");
     card.className = "library-book";
-    card.innerHTML = `<button class="cover-open"></button><button class="book-more icon-button">${icon("more")}</button><div class="book-card-foot"><div class="book-card-copy"><h3></h3><p></p><div class="book-tags"><span class="book-format"></span><span class="book-tag-separator" aria-hidden="true">·</span><span class="book-status"></span><span class="book-read-progress"></span></div><button class="book-process" hidden>文档处理</button></div><button class="shelf-star">${icon("star")}</button></div>`;
+    card.innerHTML = `<button class="cover-open"></button><button class="book-more icon-button">${icon("more")}</button><div class="book-card-foot"><div class="book-card-copy"><h3></h3><p></p><div class="book-tags"><span class="book-format"></span><span class="book-tag-separator" aria-hidden="true">·</span><span class="book-status"></span><span class="book-read-progress"></span></div><button class="book-process" hidden>文档处理</button><div class="book-source-actions"><button type="button" data-update-novel hidden>更新章节</button><a data-new-chapters hidden>阅读新章</a></div></div><button class="shelf-star">${icon("star")}</button></div>`;
     return card;
   }
   function updateCard(card, book) {
@@ -92,6 +142,9 @@ export function createLibraryView(doc) {
     const options = card.querySelector(".book-more");
     options.dataset.options = book.id;
     options.setAttribute("aria-label", `${book.title}的设置`);
+    const update = card.querySelector("[data-update-novel]");
+    update.dataset.updateNovel = book.id;
+    update.hidden = !book.sourceRef?.startsWith("fanqie:") || book.sourceSerial === false;
     const processing = card.querySelector(".book-process");
     processing.hidden = book.type !== "pdf" || book.localPreparation?.status !== "running";
     processing.dataset.process = book.id;
@@ -179,8 +232,19 @@ export function createLibraryView(doc) {
           const canPalm =
             last.type !== "pdf" &&
             !["comic", "pre-paginated"].includes(last.layout);
-          $("continue-reading").innerHTML =
-            `<article class="continue-card">${cover(last, true)}<div class="continue-copy"><h2>${escapeHTML(last.title)}</h2><p>${escapeHTML(description)}${fraction ? ` · ${Math.round(fraction * 100)}%` : ""}</p></div><div class="continue-actions"><button class="primary-button" data-read="${escapeHTML(last.id)}">继续阅读 ${icon("forward")}</button>${canPalm ? `<button class="secondary-button palm-action" data-palm="${escapeHTML(last.id)}">${icon("palm")}掌上阅读</button>` : ""}</div><div class="continue-progress" style="width:${fraction * 100}%"></div></article>`;
+          const percent = Math.round(fraction * 100);
+          $("continue-reading").innerHTML = `<article class="continue-card">
+            ${cover(last, true)}
+            <div class="continue-copy">
+              <h2>${escapeHTML(last.title)}</h2>
+              <p>${escapeHTML(description)}<span aria-hidden="true"> · ${percent}%</span></p>
+              <progress class="continue-progress" aria-label="阅读进度" max="100" value="${percent}"></progress>
+            </div>
+            <div class="continue-actions">
+              <button class="primary-button" data-read="${escapeHTML(last.id)}">继续阅读 ${icon("forward")}</button>
+              ${canPalm ? `<button class="secondary-button palm-action" data-palm="${escapeHTML(last.id)}">${icon("palm")}掌上阅读</button>` : ""}
+            </div>
+          </article>`;
           continueSignature = signature;
         }
       }

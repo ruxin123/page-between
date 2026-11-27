@@ -87,7 +87,7 @@ struct MobileBackupScreen: View {
                 Section {
                     Button("新建备份") { run { await store.preparation.pauseForDataChange(); _ = try await MobileBackupArchive.shared.create(store.repository) } }.disabled(busy || store.importing)
                     Button("从文件恢复…") { choosing = true }.disabled(busy || store.importing)
-                    Picker("自动备份", selection: $frequency) { Text("关闭").tag("off"); Text("每天").tag("daily"); Text("每周").tag("weekly") }.disabled(busy)
+                    ReaderFormPicker("自动备份", selection: $frequency, options: [("off", "关闭"), ("daily", "每天"), ("weekly", "每周")]).disabled(busy)
                 } footer: { if frequency != "off" { Text("回到书库时执行，保留最近三份自动备份。") } }
                 Section {
                     ForEach(files, id: \.self) { url in
@@ -107,7 +107,7 @@ struct MobileBackupScreen: View {
                 }
                 if busy { ProgressView() }
                 if let error { Text(error).foregroundStyle(.secondary) }
-            }.navigationTitle("书库备份").navigationBarTitleDisplayMode(.inline)
+            }.readerFormCanvas().navigationTitle("书库备份").navigationBarTitleDisplayMode(.inline)
                 .toolbar { Button("完成") { dismiss() }.disabled(busy) }
                 .task { reload() }
                 .fileImporter(isPresented: $choosing, allowedContentTypes: [UTType("local.pagebetween.mobile-backup") ?? .zip]) { result in

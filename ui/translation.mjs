@@ -1,5 +1,5 @@
 import { saveMargin } from "./saved-excerpts.mjs";
-import { escapeHTML, icon } from "./shared.mjs";
+import { escapeHTML, icon, refreshDropdown } from "./shared.mjs";
 import { enablePanelDragging } from "./tutor.mjs";
 
 export const languages = {
@@ -124,6 +124,7 @@ export function createTranslation({
   function showResult(item) {
     result = item;
     if (item.provider) $("translation-provider").value = item.provider;
+    refreshDropdown($("translation-provider"));
     availability();
     $("translation-result").hidden = false;
     $("translation-output").innerHTML = item.html;
@@ -276,6 +277,7 @@ export function createTranslation({
       if (version !== revision || panel.hidden) return;
       aiReady = status.aiReady;
       $("translation-provider").value = status.provider;
+      refreshDropdown($("translation-provider"));
       $("translation-provider").querySelector('[value="ai"]').disabled =
         !aiReady;
     } catch (error) {
@@ -318,6 +320,8 @@ export function createTranslation({
               $("translation-query").value = item.text;
               $("translation-from").value = item.sourceLanguage;
               $("translation-to").value = item.targetLanguage;
+              refreshDropdown($("translation-from"));
+              refreshDropdown($("translation-to"));
               const current = ++historyRevision;
               try {
                 const saved = await api(
@@ -401,6 +405,8 @@ export function createTranslation({
       from === "auto" && result.detectedLanguage in languages
         ? result.detectedLanguage
         : from;
+    refreshDropdown($("translation-from"));
+    refreshDropdown($("translation-to"));
     translate();
   };
   $("translation-copy-original").onclick = () =>

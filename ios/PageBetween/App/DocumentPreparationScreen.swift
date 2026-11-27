@@ -39,7 +39,7 @@ struct DocumentPreparationScreen: View {
                     if task?.state != "running" {
                         Button("准备整本") { preparation.start(book, pages: Array(1...max(1, total))) }.disabled(!enabled || total == 0)
                         DisclosureGroup("页段与重新准备") {
-                            TextField("页段，例如 1-20,35", text: $pageRange).keyboardType(.numbersAndPunctuation)
+                            TextField("页段，例如 1-20,35", text: $pageRange).keyboardType(.numbersAndPunctuation).readerFormControl()
                             Button("准备所选页") { do { preparation.start(book, pages: try PDFPageRange.parse(pageRange, total: total)) } catch { self.error = "请填写本书的 PDF 文件页序。" } }.disabled(!enabled || total == 0)
                             Button("重新准备所选页") { do { preparation.start(book, pages: try PDFPageRange.parse(pageRange, total: total), fresh: true) } catch { self.error = "请填写本书的 PDF 文件页序。" } }.disabled(!enabled || total == 0 || pageRange.isEmpty)
                         }
@@ -57,7 +57,7 @@ struct DocumentPreparationScreen: View {
                         Button("解析整本") { requestCloud(Array(1...max(1, total))) }.disabled(!enabled || total == 0)
                         Button("补全未解析页") { Task { await missingPages() } }.disabled(!enabled || total == 0)
                         DisclosureGroup("页段与重新解析") {
-                            TextField("云解析页段，例如 1-20,35", text: $pageRange).keyboardType(.numbersAndPunctuation)
+                            TextField("云解析页段，例如 1-20,35", text: $pageRange).keyboardType(.numbersAndPunctuation).readerFormControl()
                             Toggle("重新提交所选页", isOn: $resubmit)
                             Button("解析所选页") { do { requestCloud(try PDFPageRange.parse(pageRange, total: total), fresh: resubmit) } catch { self.error = "请填写本书的 PDF 文件页序。" } }.disabled(!enabled || total == 0)
                         }
@@ -67,7 +67,7 @@ struct DocumentPreparationScreen: View {
                 }
                 if let error { Section { Text(error).foregroundStyle(.secondary) } }
             }
-            .navigationTitle("文档处理").navigationBarTitleDisplayMode(.inline)
+            .readerFormCanvas().navigationTitle("文档处理").navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("完成") { dismiss() } }
             .sheet(isPresented: $settings) { MobileSettingsScreen() }
             .confirmationDialog("将所选 \(cloudConsent?.count ?? 0) 页发送至 MinerU？", isPresented: Binding(get: { cloudConsent != nil }, set: { if !$0 { cloudConsent = nil } })) {

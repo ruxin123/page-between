@@ -110,7 +110,8 @@ async function api(path, body) {
       await page.locator("#reader-bar").evaluate((n) => n.offsetHeight),
       barHeight,
     );
-    await page.locator("#reader-zoom select").selectOption("width");
+    await page.locator("#reader-zoom .dropdown-trigger").click();
+    await page.locator("#reader-zoom").getByRole("button", { name: "适合宽度", exact: true }).click();
     await ready();
     const fits = () =>
       page.evaluate(() => {
@@ -142,7 +143,8 @@ async function api(path, body) {
     fit = await fits();
     assert(Math.abs(fit.width - fit.availableWidth) < 2);
     checks++;
-    await page.locator("#reader-zoom select").selectOption("page");
+    await page.locator("#reader-zoom .dropdown-trigger").click();
+    await page.locator("#reader-zoom").getByRole("button", { name: "适合整页", exact: true }).click();
     await ready();
     fit = await fits();
     assert(

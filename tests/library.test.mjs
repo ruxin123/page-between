@@ -3,6 +3,7 @@ import {
   filterBooks,
   reconcileCards,
   cover,
+  coverBounds,
   nextVisibleCard,
   resumableBook,
 } from "../ui/library.mjs";
@@ -48,6 +49,20 @@ assert.ok(
     "&lt;img",
   ),
 );
+assert.doesNotMatch(cover(books[1], true), /cover-title/);
+const sampleSize = 40;
+const sample = new Uint8ClampedArray(sampleSize ** 2 * 4).fill(255);
+for (let y = 4; y < 36; y++) {
+  for (let x = 6; x < 34; x++) sample[(y * sampleSize + x) * 4 + 2] = 64;
+}
+assert.deepEqual(coverBounds(sample, sampleSize), {
+  x: 8 / sampleSize, y: 6 / sampleSize, width: 24 / sampleSize, height: 28 / sampleSize,
+});
+sample[2] = 64;
+assert.equal(coverBounds(sample, sampleSize), null, "Art reaching an edge is left intact.");
+sample.fill(255);
+for (const [x, y] of [[6, 4], [33, 35]]) sample[(y * sampleSize + x) * 4 + 2] = 64;
+assert.equal(coverBounds(sample, sampleSize), null, "Mostly white artwork is left intact.");
 const cards = new Map(),
   nodes = [];
 const grid = {

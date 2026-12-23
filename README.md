@@ -8,13 +8,13 @@
 
 ![书库的继续阅读卡片显示上次读到的章节和进度，下方是封面网格，左侧可按文件夹浏览](docs/screenshots/library.png)
 
-**主分支更新**　[番茄小说边下边读](#番茄小说边下边读) · [书库与封面](#书库与封面) · [阅读装饰与排版](#阅读装饰与排版)
+**0.5.38 新功能**　[番茄小说边下边读](#番茄小说边下边读) · [书库与封面](#书库与封面) · [阅读装饰与排版](#阅读装饰与排版)
 
 ## 下载与安装
 
-最新安装包为 **0.5.37**，适用于 Apple Silicon Mac。图中的新版书库、番茄小说下载与阅读装饰来自主分支构建 **275**，尚未包含在安装包中，可[从源码运行](#从源码运行)体验。
+最新版本为 [**0.5.38**](https://github.com/ruxin123/page-between/releases/tag/v0.5.38)（构建 276），适用于 Apple Silicon Mac。已包含番茄小说边下边读、新版书库与阅读装饰。
 
-1. [下载普通版 ZIP](https://github.com/ruxin123/page-between/releases/download/v0.5.37/page-between-0.5.37-macos-arm64.zip)，解压后将「页间.app」拖入应用程序文件夹。
+1. [下载普通版 ZIP](https://github.com/ruxin123/page-between/releases/download/v0.5.38/page-between-0.5.38-macos-arm64.zip)，解压后将「页间.app」拖入应用程序文件夹。
 2. 打开应用，点击「导入书籍」，选择文件。导入时可逐本选择是否解析文档。
 3. 点击封面开始阅读。需要 AI 或云解析时，再到「设置」配置服务。
 

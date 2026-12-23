@@ -160,7 +160,19 @@ struct AssistantSelection: Identifiable {
     }
     private var hasContentSelection: Bool { (navigator as? SelectableNavigator)?.currentSelection != nil || (navigator as? MobilePDFNavigator)?.hasSelection == true }
     private func preferences() -> EPUBPreferences {
-        EPUBPreferences(columnCount: .one, fontFamily: fontFamily.isEmpty ? nil : FontFamily(rawValue: fontFamily), fontSize: fontScale / 100, lineHeight: lineHeight, pageMargins: pageMargins, publisherStyles: fontFamily.isEmpty && lineHeight == 1.85 && pageMargins == 1, scroll: scroll, theme: theme == "night" ? .dark : theme == "sepia" ? .sepia : .light)
+        let night = theme == "night"
+        return EPUBPreferences(
+            backgroundColor: night ? .init(rawValue: MobilePalette.nightPaper) : nil,
+            columnCount: .one,
+            fontFamily: fontFamily.isEmpty ? nil : FontFamily(rawValue: fontFamily),
+            fontSize: fontScale / 100,
+            lineHeight: lineHeight,
+            pageMargins: pageMargins,
+            publisherStyles: fontFamily.isEmpty && lineHeight == 1.85 && pageMargins == 1,
+            scroll: scroll,
+            textColor: night ? .init(rawValue: MobilePalette.nightInk) : nil,
+            theme: night ? .dark : theme == "sepia" ? .sepia : .light
+        )
     }
     func apply() {
         var appearance = ReadingAppearance(fontScale: fontScale, lineHeight: lineHeight, pageMargins: pageMargins, fontFamily: fontFamily, theme: theme, scroll: scroll)
@@ -493,7 +505,7 @@ struct ReaderScreen: View {
                                 let size = title == "沉浸" ? 95.0 : title == "舒展" ? 100.0 : 90.0
                                 let line = title == "沉浸" ? 1.8 : title == "舒展" ? 1.95 : 1.7
                                 Button(title) { reader.fontScale = size; reader.lineHeight = line; reader.pageMargins = 1; reader.apply() }
-                                    .buttonStyle(.bordered).tint(reader.fontScale == size && reader.lineHeight == line ? MobilePalette.accent : .secondary)
+                                    .buttonStyle(ReaderActionStyle(prominent: reader.fontScale == size && reader.lineHeight == line))
                                     .accessibilityAddTraits(reader.fontScale == size && reader.lineHeight == line ? .isSelected : [])
                             }
                         }
@@ -565,6 +577,6 @@ struct ReaderUnavailable: View {
         ContentUnavailableView {
             Label("暂时无法打开", systemImage: "book.closed")
         } description: { Text(message) }
-        actions: { Button("重试") { Task { await retry() } }.buttonStyle(.borderedProminent) }
+        actions: { Button("重试") { Task { await retry() } }.buttonStyle(ReaderActionStyle(prominent: true)) }
     }
 }

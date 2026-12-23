@@ -212,7 +212,7 @@ def call(payload):
     if operation == "facts" and payload.get("provider") == "fanqie":
         return fanqie_source.facts(payload.get("refs"))
     if operation == "discover" and payload.get("provider") == "fanqie":
-        return fanqie_source.discover(payload.get("group", "1"), payload.get("category", ""), payload.get("board", "1"), payload.get("offset", 0))
+        return fanqie_source.discover(payload.get("group", "1"), payload.get("category", ""), payload.get("board", "2"), payload.get("offset", 0))
     if operation == "search":
         if payload.get("cursor"):
             args = {"cursor": bounded(payload["cursor"], 1024)}

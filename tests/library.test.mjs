@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import {
   filterBooks,
+  orderBooks,
   reconcileCards,
   cover,
   coverBounds,
@@ -118,10 +119,19 @@ const { inFolder } = await import('../ui/folders.mjs');
 const folderBooks = [{id:'a'}, {id:'b'}, {id:'c'}];
 const folders = [{id:'math', name:'Math', books:['a', 'c']}];
 assert.deepEqual(inFolder(folderBooks, folders, 'math').map(b=>b.id), ['a','c']);
-assert.deepEqual(inFolder(folderBooks, folders, 'unfiled').map(b=>b.id), ['b']);
 assert.equal(inFolder(folderBooks, folders, ''), folderBooks);
 const { metadataHTML } = await import('../ui/book-source.mjs');
 const metadata = metadataHTML({isbn:['123','456'], series:{name:'Series'}, categories:['Math','<script>'], rating:0, description:'<img onerror=alert(1)>', description_truncated:true});
 assert.match(metadata, /ISBN/); assert.match(metadata, /Series/); assert.match(metadata, /评分/);
 assert.match(metadata, /简介节选/); assert.ok(!metadata.includes('<script>')); assert.ok(!metadata.includes('<img'));
 assert.ok(!metadataHTML({}).includes('<dt>'));
+
+const progress = { a: { progress: 0.35, updatedAt: 7 }, b: { progress: 0.8, updatedAt: 3 } };
+assert.deepEqual(orderBooks(books, "progress", progress), [books[1], books[0]]);
+assert.deepEqual(orderBooks(books, "recent", progress), [books[0], books[1]]);
+assert.deepEqual(orderBooks(books, "recent", { b: progress.b }), [books[1], books[0]]);
+assert.equal(orderBooks(books, "default", {}), books);
+assert.deepEqual(orderBooks([{title:"卷10"}, {title:"卷2"}], "title", {}).map(b=>b.title), ["卷2", "卷10"]);
+assert.equal(books[0].id, "a", "Sorting leaves the original library order unchanged");
+assert(!cover({ ...books[0], cover: "/original.jpg" }).includes("jacket"));
+assert.equal(cover(books[0]), cover({ ...books[0], onShelf: false }));

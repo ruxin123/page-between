@@ -2,6 +2,7 @@ import json
 import sys
 import tempfile
 import time
+import threading
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -36,6 +37,65 @@ class BookSource(unittest.TestCase):
             self.assertFalse(destination.exists())
             self.assertEqual(call.call_args.args[0], "get_book")
             self.assertEqual(call.call_count, 1)
+    def test_parallel_downloads_queue_deduplicate_and_resume_independently(self):
+        import server
+        from concurrent.futures import ThreadPoolExecutor
+
+        refs = [f"fanqie:{1000000000000000000 + n}" for n in range(4)]
+        started = {ref: threading.Event() for ref in refs}
+        release = {ref: threading.Event() for ref in refs}
+        seen = []
+
+        def acquire(ref, folder, *, progress, checkpoint):
+            partial = checkpoint["folder"] / "saved.json"
+            seen.append((ref, source.load(partial, None)))
+            source.save(partial, ref)
+            progress(refs.index(ref) + 1, 10)
+            started[ref].set()
+            release[ref].wait(5)
+            raise ValueError("中断")
+
+        def wait_for_error(task):
+            deadline = time.monotonic() + 3
+            while time.monotonic() < deadline:
+                if server.SOURCE_TASKS[task["id"]]["status"] == "error":
+                    return
+                time.sleep(.01)
+            self.fail("download did not complete")
+
+        with (
+            patch.object(server, "SOURCE_TASKS", {}),
+            tempfile.TemporaryDirectory() as tmp,
+            patch.object(server, "SOURCE_PARTIALS", Path(tmp)),
+            patch.object(server, "library", return_value={"books": []}),
+            patch.object(source, "acquire", side_effect=acquire),
+            ThreadPoolExecutor(max_workers=3) as workers,
+            patch.object(server, "SOURCE_WORKERS", workers),
+        ):
+            try:
+                tasks = [server.source_download({"ref": ref}) for ref in refs]
+                for index, ref in enumerate(refs[:3]):
+                    self.assertTrue(started[ref].wait(3))
+                    current = server.source_download({"ref": ref})
+                    self.assertEqual(current["id"], tasks[index]["id"])
+                    self.assertEqual(current["progress"]["done"], index + 1)
+                self.assertEqual(tasks[3]["status"], "queued")
+                self.assertFalse(started[refs[3]].is_set())
+                release[refs[1]].set()
+                self.assertTrue(started[refs[3]].wait(3))
+                wait_for_error(tasks[1])
+                retry = server.source_download({"ref": refs[1]})
+                self.assertNotEqual(tasks[1]["id"], retry["id"])
+            finally:
+                for gate in release.values():
+                    gate.set()
+            for task in tasks + [retry]:
+                wait_for_error(task)
+            self.assertEqual(len(seen), 5)
+            self.assertEqual(seen[-1], (refs[1], refs[1]))
+            for ref in refs:
+                self.assertEqual(source.load(Path(tmp) / ref.split(":")[1] / "saved.json", None), ref)
+
     def test_download_import_deduplicates_and_removes_temporary_files(self):
         import server
         with tempfile.TemporaryDirectory() as folder:

@@ -1,3 +1,4 @@
+import threading
 import tempfile
 import unittest
 from pathlib import Path
@@ -39,6 +40,297 @@ def app_client(chapters):
     return client
 
 
+def reader_page(item, **changes):
+    chapter = {
+        "bookId": BOOK_ID, "itemId": item, "isChapterLock": False,
+        "chapterWordNumber": "19", "content": f"<p>{item}</p>",
+    }
+    chapter.update(changes)
+    return {"reader": {"chapterData": chapter}}, True
+
+
+class ReaderDownload(unittest.TestCase):
+    def test_parallel_books_share_a_bounded_chapter_pool(self):
+        from concurrent.futures import ThreadPoolExecutor
+
+        lock = threading.Lock()
+        full = threading.Event()
+        release = threading.Event()
+        active = set()
+        items = [str(index) for index in range(20)]
+        books = {name: {} for name in ("first", "second", "third")}
+
+        def read(ident, item):
+            with lock:
+                active.add((ident, item))
+                if len(active) == 12:
+                    full.set()
+            release.wait(5)
+            with lock:
+                active.remove((ident, item))
+            return [ident, item]
+
+        with patch.object(source, "reader_body", side_effect=read), ThreadPoolExecutor(3) as pool:
+            jobs = [
+                pool.submit(source.download_reader, ident, items, bodies, Mock(), len(items))
+                for ident, bodies in books.items()
+            ]
+            try:
+                self.assertTrue(full.wait(3))
+                with lock:
+                    self.assertEqual(len(active), 12)
+                    for ident in books:
+                        self.assertLessEqual(sum(key == ident for key, _ in active), 8)
+            finally:
+                release.set()
+            for job in jobs:
+                job.result(timeout=5)
+            for ident, bodies in books.items():
+                self.assertEqual(bodies, {item: [ident, item] for item in items})
+
+    def test_disk_resume_after_restart_reuses_valid_out_of_order_chapters(self):
+        import server
+        ids = [row["itemId"] for row in CHAPTERS]
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch.object(server, "SOURCE_PARTIALS", Path(tmp)),
+            patch.object(server, "SOURCE_TASKS", {}),
+            patch.object(source, "details", return_value=BOOK),
+            patch.object(source, "directory", return_value=([("", CHAPTERS)], CHAPTERS)),
+            patch.object(source, "FanqieAppApi", return_value=app_client([])),
+        ):
+            root = Path(tmp)
+            folder = root / BOOK_ID
+
+            def interrupt(ident, items, received, progress, total):
+                # Last chapter finishes first, then the process stops.
+                received[ids[-1]] = ["已完成的末章"]
+                received[ids[1]] = ["即将损坏的章节"]
+                raise InterruptedError()
+
+            with patch.object(source, "download_reader", side_effect=interrupt):
+                with self.assertRaises(InterruptedError):
+                    source.acquire(REF, root / "incomplete", Mock(), checkpoint={"folder": folder})
+            self.assertFalse((root / "incomplete").exists())
+            server.restore_source_downloads()
+            paused, = server.SOURCE_TASKS.values()
+            self.assertEqual(paused["status"], "paused")
+            self.assertEqual(paused["progress"], {"done": 2, "total": 3})
+            (folder / f"{ids[1]}.json").write_text('{"body":["修改过的章节"],"hash":"wrong"}')
+
+            def read(ident, item):
+                return [item]
+
+            with patch.object(source, "reader_body", side_effect=read) as fetch:
+                epub = source.acquire(REF, root / "finished", Mock(), checkpoint={"folder": folder})
+            self.assertCountEqual([call.args[1] for call in fetch.call_args_list], ids[:2])
+            self.assertEqual(source.previous_snapshot(epub)[1], ids)
+            with ZipFile(epub) as archive:
+                self.assertIn("已完成的末章", archive.read(f"EPUB/c{ids[-1]}.xhtml").decode())
+
+    def test_early_library_entry_survives_holes_restart_and_final_import(self):
+        import book_import
+        import server
+        from concurrent.futures import ThreadPoolExecutor
+
+        ids = [row["itemId"] for row in CHAPTERS]
+        volumes = [("第一卷", CHAPTERS[:2]), ("第二卷", CHAPTERS[2:])]
+        first_published = threading.Event()
+        interrupt = threading.Event()
+
+        def partial(ident, pending, received, progress, total):
+            for item in (ids[2], ids[0]):
+                received[item] = ["段落 " + item]
+                progress(len(received), total)
+            first_published.set()
+            interrupt.wait(5)
+            raise InterruptedError()
+
+        def download():
+            return server.source_download({"ref": REF, "parse": False})
+
+        with tempfile.TemporaryDirectory() as tmp:
+            data = Path(tmp) / "data"
+            root = data / "books"
+            with (
+                patch.object(server, "DATA", data),
+                patch.object(server, "BOOK_ROOT", root),
+                patch.object(book_import, "BOOK_ROOT", root),
+                patch.object(server, "SOURCE_PARTIALS", Path(tmp) / "saved"),
+                patch.object(book_source, "DOWNLOADS", Path(tmp) / "downloads"),
+                patch.object(server, "SOURCE_TASKS", {}),
+                patch.object(source, "details", return_value=BOOK),
+                patch.object(source, "directory", return_value=(volumes, CHAPTERS)),
+                ThreadPoolExecutor(1) as worker,
+                patch.object(server, "SOURCE_WORKERS", worker),
+            ):
+                with patch.object(source, "download_reader", side_effect=partial):
+                    job = download()
+                    try:
+                        self.assertTrue(first_published.wait(3))
+                        task = server.SOURCE_TASKS[job["id"]]
+                        self.assertEqual(task["status"], "downloading")
+                        self.assertEqual(task["progress"], {"done": 2, "total": 3})
+                        self.assertEqual(task["book"]["readable"], 1)
+                        preview, = server.library()["books"]
+                        self.assertEqual(preview["id"], task["book"]["id"])
+                        self.assertEqual(preview["sourcePending"], 3)
+                        self.assertEqual(len(preview["chapters"]), 1)
+                        first_url = preview["chapters"][0]["url"]
+                        first = server.path_for(first_url)
+                        stamp = first.stat().st_mtime_ns
+                        self.assertIn(ids[0], first.read_text())
+                        self.assertEqual(source.previous_snapshot(server.path_for(preview["originalUrl"]))[1], ids[:1])
+                        server.update_book(preview["id"], {"onShelf": True})
+                    finally:
+                        interrupt.set()
+                    worker.submit(lambda: None).result(3)
+                    self.assertEqual(task["status"], "error")
+                server.SOURCE_TASKS.clear()
+                server.restore_source_downloads()
+                paused, = server.SOURCE_TASKS.values()
+                self.assertEqual(paused["book"]["id"], preview["id"])
+                with patch.object(source, "reader_body", return_value=["补齐的正文"]) as fetch:
+                    job = download()
+                    worker.submit(lambda: None).result(3)
+                fetch.assert_called_once_with(BOOK_ID, ids[1])
+                task = server.SOURCE_TASKS[job["id"]]
+                self.assertEqual(task["status"], "ready", task)
+                final, = server.library()["books"]
+                self.assertFalse(final.get("sourcePending"))
+                self.assertTrue(final["onShelf"])
+                self.assertEqual(final["id"], preview["id"])
+                self.assertEqual(final["chapters"][0]["url"], first_url)
+                self.assertEqual(first.stat().st_mtime_ns, stamp)
+                self.assertEqual(source.previous_snapshot(server.path_for(final["originalUrl"]))[1], ids)
+                self.assertEqual([row["title"] for row in final["toc"]], ["第一卷", "第二卷"])
+                self.assertFalse((server.SOURCE_PARTIALS / BOOK_ID).exists())
+
+    def test_first_slow_probe_does_not_stall_other_chapters(self):
+        chapters = [
+            {"itemId": str(int(BOOK_ID) + i), "title": str(i)} for i in range(12)
+        ]
+        ids = [ch["itemId"] for ch in chapters]
+        later = threading.Event()
+
+        def read(ident, item):
+            if item == ids[0]:
+                self.assertTrue(later.wait(3))
+            elif item == ids[-2]:
+                later.set()
+            return [item]
+
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch.object(source, "details", return_value=BOOK),
+            patch.object(source, "directory", return_value=([("", chapters)], chapters)),
+            patch.object(source, "reader_body", side_effect=read),
+        ):
+            epub = source.acquire(REF, Path(tmp) / "book", Mock())
+            self.assertEqual(source.previous_snapshot(epub)[1], ids)
+
+    def test_duplicate_bodies_do_not_discard_unrelated_saved_chapters(self):
+        ids = [row["itemId"] for row in CHAPTERS]
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch.object(source, "details", return_value=BOOK),
+            patch.object(source, "directory", return_value=([("", CHAPTERS)], CHAPTERS)),
+            patch.object(source, "reader_body", side_effect=lambda _, i: [i if i == ids[1] else "重复正文"]),
+        ):
+            folder = Path(tmp) / "chapters"
+            with self.assertRaisesRegex(ValueError, "重复"):
+                source.acquire(REF, Path(tmp) / "book", Mock(), checkpoint={"folder": folder})
+            self.assertEqual(list(source.ChapterFiles(folder, ids)), [ids[1]])
+
+    def test_reader_download_checks_preview_and_preserves_order(self):
+        ids = [row["itemId"] for row in CHAPTERS]
+
+        def page(path):
+            item = path.split("/")[-1]
+            if item == ids[0]:
+                return reader_page(item, content="<body><p><p>\ue3e9家 &amp; 阅读。</p></p></body>",
+                                   chapterWordNumber="6")
+            return reader_page(item, isChapterLock=True, chapterWordNumber="119")
+
+        def alternate(url, params, *, timeout):
+            item = params["item_id"]
+            self.assertEqual(url, source.CHAPTER_API)
+            self.assertEqual(params, {"action": "content", "item_id": item})
+            self.assertIn(item, ids[1:])
+            raw = f"<p>{item}</p><p>{'文' * 100}</p>"
+            if item == ids[-1]:
+                raw = f"<html><body><h1>标题</h1>{raw}</body></html>"
+            response = Mock()
+            response.json.return_value = {"code": 0, "content": raw}
+            return response
+
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch.object(source, "details", return_value=BOOK),
+            patch.object(source, "directory", return_value=([("", CHAPTERS)], CHAPTERS)),
+            patch.object(source, "page_state", side_effect=page),
+            patch.object(source, "fetch", side_effect=alternate) as fetch,
+            patch.object(source, "FanqieAppApi") as legacy,
+        ):
+            progress = Mock()
+            epub = source.acquire(REF, Path(tmp) / "book", progress)
+            legacy.assert_not_called()
+            progress.assert_called_with(3, 3)
+            self.assertEqual(fetch.call_count, 2)
+            self.assertEqual(source.previous_snapshot(epub)[1], ids)
+            with ZipFile(epub) as archive:
+                texts = [archive.read(f"EPUB/c{item}.xhtml").decode() for item in ids]
+                self.assertIn("<p>在家 &amp; 阅读。</p>", texts[0])
+                for item, text in zip(ids[1:], texts[1:]):
+                    self.assertIn(f"<p>{item}</p><p>{'文' * 100}</p>", text)
+
+    def test_rejects_partial_wrong_or_malformed_body(self):
+        item = CHAPTERS[0]["itemId"]
+        page = reader_page(item, isChapterLock=True, chapterWordNumber="100")
+        with (
+            patch.object(source, "page_state", return_value=page),
+            patch.object(source, "fetch") as fetch,
+        ):
+            for bad in (
+                f"<p>{item}</p>", "<p>" + "错" * 100 + "</p>",
+                f"<p>{item}{'文' * 81}\ufffd</p>", f"<p>{item}{'文' * 81}",
+                "<html><body><p>请登录</p></body></html>",
+            ):
+                fetch.return_value.json.return_value = {"code": 0, "content": bad}
+                self.assertEqual(source.reader_body(BOOK_ID, item), [])
+            fetch.return_value.json.return_value = {"code": 1, "content": f"<p>{item}{'文' * 81}</p>"}
+            self.assertEqual(source.reader_body(BOOK_ID, item), [])
+
+    def test_wrong_identity_and_paid_chapters_do_not_contact_alternate(self):
+        item = CHAPTERS[0]["itemId"]
+        with (
+            patch.object(source, "page_state") as state,
+            patch.object(source, "fetch") as fetch,
+        ):
+            state.return_value = reader_page(item, bookId="wrong", isChapterLock=True)
+            self.assertEqual(source.reader_body(BOOK_ID, item), [])
+            state.return_value = reader_page(item, isPaidStory=True, isChapterLock=True)
+            with self.assertRaisesRegex(ValueError, "付费"):
+                source.download_reader(BOOK_ID, [item], {}, Mock(), 1)
+            fetch.assert_not_called()
+
+    def test_transient_reader_error_retries_only_missing_chapter(self):
+        ids = [row["itemId"] for row in CHAPTERS]
+        checkpoint = {"ids": ids, "bodies": {item: [item] for item in ids[:2]}}
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch.object(source, "details", return_value=BOOK),
+            patch.object(source, "directory", return_value=([("", CHAPTERS)], CHAPTERS)),
+            patch.object(source, "page_state", side_effect=[ValueError(), reader_page(ids[-1])]) as page,
+            patch.object(source.time, "sleep") as sleep,
+            patch.object(source, "FanqieAppApi") as legacy,
+        ):
+            source.acquire(REF, Path(tmp) / "book", Mock(), checkpoint=checkpoint)
+            sleep.assert_called_once_with(2)
+            self.assertEqual([call.args for call in page.call_args_list], [(f"/reader/{ids[-1]}",)] * 2)
+            legacy.assert_not_called()
+
+
 class FanqieSource(unittest.TestCase):
     def test_chapter_body_accepts_both_app_layouts_and_rejects_generic_pages(self):
         self.assertEqual(
@@ -57,6 +349,7 @@ class FanqieSource(unittest.TestCase):
             source.chapter_body(app_body.replace("第一段。", "坏字\ufffd")), []
         )
 
+    @patch.object(source, "download_reader", new=lambda *args: None)
     def test_invalid_preflight_response_does_not_list_unrequested_chapters(self):
         chapters = [
             dict(itemId=str(int(BOOK_ID) + n), title=f"第 {n} 章") for n in range(1, 6)
@@ -78,6 +371,30 @@ class FanqieSource(unittest.TestCase):
                 source.acquire(REF, target, Mock())
             self.assertFalse(target.exists())
             client.fetch_chapters.assert_called_once()
+
+    @patch.object(source, "download_reader", new=lambda *args: None)
+    def test_missing_upstream_data_retries_once_and_reports_download_progress(self):
+        for payload in ({}, {"data": {}}, []):
+            with self.subTest(payload=payload), tempfile.TemporaryDirectory() as temporary:
+                target = Path(temporary) / "download"
+                client = source.FanqieAppApi(interval=0)
+                response = Mock(status_code=200, content=b"{}")
+                response.json.return_value = payload
+                with (
+                    patch.object(source, "details", return_value=BOOK),
+                    patch.object(source, "directory", return_value=([("卷", CHAPTERS)], CHAPTERS)),
+                    patch.object(source, "FanqieAppApi", return_value=client),
+                    patch.object(client, "ensure_ready"),
+                    patch("vendor.fanqie_app._build_query", return_value=""),
+                    patch("vendor.fanqie_app.sign_request", return_value={}),
+                    patch.object(client.session, "get", return_value=response) as request,
+                    patch("vendor.fanqie_app.time.sleep") as wait,
+                ):
+                    with self.assertRaisesRegex(ValueError, "番茄未返回章节正文，已取得 0 / 3 章"):
+                        source.acquire(REF, target, Mock())
+                    self.assertEqual(request.call_count, 2)
+                    wait.assert_called_once_with(15)
+                    self.assertFalse(target.exists())
 
     def test_transient_failure_retries_same_batch_and_keeps_progress(self):
         first, second = (chapter["itemId"] for chapter in CHAPTERS[:2])
@@ -133,6 +450,11 @@ class FanqieSource(unittest.TestCase):
             self.assertEqual(response["next_cursor"], "10")
             self.assertEqual(fetch.call_args.args[1]["q"], "旧书名")
 
+    def test_discover_defaults_to_the_reading_rank(self):
+        with patch.object(source, "discover") as discover:
+            book_source.call({"operation": "discover", "provider": "fanqie"})
+            discover.assert_called_once_with("1", "", "2", 0)
+
     def test_rank_rotation_paginates_within_the_selected_category_and_wraps(self):
         def state(path, *, rank, params):
             self.assertEqual(path, "/rank/1_2_1014")
@@ -152,6 +474,8 @@ class FanqieSource(unittest.TestCase):
             first = source.discover("1", "1014", "2")
             second = source.discover("1", "1014", "2", first["next_offset"])
             self.assertNotEqual(first["rows"][0]["ref"], second["rows"][0]["ref"])
+            self.assertEqual(first["rows"][0]["rank"], 1)
+            self.assertEqual(second["rows"][0]["rank"], 11)
             self.assertEqual(second["next_offset"], 0)
             with self.assertRaises(ValueError):
                 source.discover("1", "1014", "2", 9)
@@ -178,6 +502,7 @@ class FanqieSource(unittest.TestCase):
             book["score"] = "0"
             self.assertNotIn("rating", source.facts([REF])["rows"][0])
 
+    @patch.object(source, "download_reader", new=lambda *args: None)
     def test_update_appends_only_new_text_and_refuses_a_reordered_directory(self):
         ids = [chapter["itemId"] for chapter in CHAPTERS]
         with tempfile.TemporaryDirectory() as temporary:
@@ -229,6 +554,7 @@ class FanqieSource(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "付费章节"):
                 source.directory(BOOK_ID, 3)
 
+    @patch.object(source, "download_reader", new=lambda *args: None)
     def test_download_requires_every_chapter_and_keeps_epub_order(self):
         ordered = [("第一卷", CHAPTERS[:2]), ("第二卷", CHAPTERS[2:])]
         ids = [chapter["itemId"] for chapter in CHAPTERS]

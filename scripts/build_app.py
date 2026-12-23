@@ -65,6 +65,7 @@ def build(demo=False):
         "normalize-math.lua",
         "scripts/demo-enhancement.json",
         "assets/favicon.svg",
+        "assets/paper-boat.png",
         "THIRD_PARTY_NOTICES.md",
         "FONTS.md",
     }
@@ -189,7 +190,7 @@ def build(demo=False):
         "CFBundlePackageType": "APPL",
         "CFBundleIconFile": "App.icns",
         "CFBundleShortVersionString": "0.5.37",
-        "CFBundleVersion": "270",
+        "CFBundleVersion": "275",
         "PageBetweenSecretsSourceSHA256": digest,
         "NSHighResolutionCapable": True,
         "PageBetweenDemo": demo,

@@ -18,7 +18,10 @@ enum UITestFixtures {
                 let file = folder.appendingPathComponent("original.pbtransfer")
                 let archive = try await Archive(url: file, accessMode: .create)
                 let writer = TransferWriter(archive: archive, folder: folder)
-                let png = UIGraphicsImageRenderer(size: CGSize(width: 48, height: 32)).image { _ in UIColor.systemGreen.setFill(); UIRectFill(CGRect(x: 4, y: 4, width: 40, height: 24)) }.pngData()!
+                let png = UIGraphicsImageRenderer(size: CGSize(width: 48, height: 32)).image { _ in
+                    MobilePalette.uiColor(MobilePalette.brand).setFill()
+                    UIRectFill(CGRect(x: 4, y: 4, width: 40, height: 24))
+                }.pngData()!
                 let asset = try await writer.add(png, prefix: "images", suffix: "png")
                 let source = TransferSource(quote: "Original transferred paragraph.", position: TransferPosition(index: 1), chapter: "Transfer start", images: [TransferImage(file: asset.file)])
                 let excerpt = TransferExcerpt(id: "00000000000000000000000000000002", source: source, note: "Original transferred note", createdAt: 1794000000)

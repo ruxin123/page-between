@@ -1,4 +1,17 @@
-import { escapeHTML, icon } from "./shared.mjs";
+import { escapeHTML, icon, refreshDropdown } from "./shared.mjs";
+
+import { jacket } from "./jacket.mjs";
+
+export function orderBooks(books, mode, positions) {
+  if (mode === "title") {
+    const collator = new Intl.Collator("zh-CN", { numeric: true });
+    return [...books].sort((a, b) => collator.compare(a.title, b.title));
+  }
+  const field = mode === "recent" ? "updatedAt" : mode === "progress" ? "progress" : null;
+  if (!field) return books;
+  const value = book => positions[book.id]?.[field] || 0;
+  return [...books].sort((a, b) => value(b) - value(a));
+}
 
 export function filterBooks(books, filter, query = "") {
   const term = query.trim().toLocaleLowerCase();
@@ -23,13 +36,10 @@ export function resumableBook(books, positions, preferred) {
 }
 
 export function cover(book, small = false) {
-  const study = book.shelf === "学习";
-  const palette = Array.from(book.title || "间").reduce((value, character) => (value * 31 + character.codePointAt(0)) >>> 0, 0) % 4;
-  let content;
-  if (book.cover) content = `<img src="${escapeHTML(book.cover)}" alt="" loading="lazy">`;
-  else if (small) content = study ? "" : icon("pages");
-  else content = `<span class="cover-title ${book.title.length > 36 ? "long-title" : ""}">${escapeHTML(book.title)}</span><span class="cover-author">${escapeHTML(book.author)}</span>`;
-  return `<div data-palette="${palette}" class="book-cover${study ? " cover-study" : ""}${small ? " small-cover" : ""}" aria-hidden="true">${content}</div>`;
+  const art = book.cover
+    ? `<img src="${escapeHTML(book.cover)}" alt="" loading="lazy">`
+    : small ? icon("pages") : jacket(book.title, book.author);
+  return `<div class="book-cover${small ? " small-cover" : ""}" aria-hidden="true">${art}</div>`;
 }
 
 // Trim a white mat only when it surrounds a substantial, near-solid rectangle.
@@ -117,11 +127,38 @@ export function createLibraryView(doc) {
   $("library-view").addEventListener("load", ({ target }) => {
     if (target.matches?.(".book-cover img") && target.naturalWidth) cropCover(target, doc);
   }, true);
-  let continueSignature;
+  const grid = $("library-grid");
+  const sort = $("library-sort");
+  const modes = doc.querySelectorAll(".view-modes button");
+  const preference = (key, value) => {
+    try {
+      const storage = doc.defaultView.localStorage;
+      if (value !== undefined) storage.setItem("page-between." + key, value);
+      return storage.getItem("page-between." + key);
+    } catch { return null; }
+  };
+  function setLayout(layout) {
+    grid.dataset.layout = layout === "list" ? "list" : "grid";
+    for (const button of modes)
+      button.setAttribute("aria-pressed", String(button.dataset.layout === grid.dataset.layout));
+  }
+  setLayout(preference("layout"));
+  for (const button of modes) button.addEventListener("click", () => {
+    setLayout(button.dataset.layout);
+    preference("layout", grid.dataset.layout);
+  });
+  let previous, continueSignature;
+  sort.value = preference("sort") || "default";
+  if (!sort.value) sort.value = "default";
+  refreshDropdown(sort);
+  sort.addEventListener("change", () => {
+    preference("sort", sort.value);
+    if (previous) view.render(previous);
+  });
   function createCard() {
     const card = doc.createElement("article");
     card.className = "library-book";
-    card.innerHTML = `<button class="cover-open"></button><button class="book-more icon-button">${icon("more")}</button><div class="book-card-foot"><div class="book-card-copy"><h3></h3><p></p><div class="book-tags"><span class="book-format"></span><span class="book-tag-separator" aria-hidden="true">·</span><span class="book-status"></span><span class="book-read-progress"></span></div><button class="book-process" hidden>文档处理</button><div class="book-source-actions"><button type="button" data-update-novel hidden>更新章节</button><a data-new-chapters hidden>阅读新章</a></div></div><button class="shelf-star">${icon("star")}</button></div>`;
+    card.innerHTML = `<button class="cover-open"></button><button class="book-more icon-button">${icon("more")}</button><div class="book-card-foot"><div class="book-card-copy"><h3><a></a></h3><p></p><div class="book-tags"><span class="book-format"></span><span class="book-tag-separator" aria-hidden="true">·</span><span class="book-status"></span><span class="book-read-progress"></span></div><button class="book-process" hidden>文档处理</button><div class="book-source-actions"><a data-partial-book hidden></a><button type="button" data-update-novel hidden>更新章节</button><a data-new-chapters hidden>阅读新章</a></div></div><button class="shelf-star">${icon("star")}</button></div>`;
     return card;
   }
   function updateCard(card, book) {
@@ -144,7 +181,13 @@ export function createLibraryView(doc) {
     options.setAttribute("aria-label", `${book.title}的设置`);
     const update = card.querySelector("[data-update-novel]");
     update.dataset.updateNovel = book.id;
-    update.hidden = !book.sourceRef?.startsWith("fanqie:") || book.sourceSerial === false;
+    const partial = card.querySelector("[data-partial-book]");
+    partial.hidden = !book.sourcePending;
+    if (book.sourcePending) {
+      partial.href = "#/source/book/" + encodeURIComponent(book.sourceRef);
+      partial.textContent = `可读 ${book.chapters.length} / ${book.sourcePending} 章`;
+    }
+    update.hidden = !!book.sourcePending || !book.sourceRef?.startsWith("fanqie:") || book.sourceSerial === false;
     const processing = card.querySelector(".book-process");
     processing.hidden = book.type !== "pdf" || book.localPreparation?.status !== "running";
     processing.dataset.process = book.id;
@@ -153,7 +196,8 @@ export function createLibraryView(doc) {
       book.localPreparation?.status === "running"
         ? `划词准备 ${book.localPreparation.completed} / ${book.pages}`
         : "文档处理";
-    const title = card.querySelector("h3");
+    const title = card.querySelector("h3 a");
+    title.href = "#/read/" + encodeURIComponent(book.id);
     title.textContent = book.title;
     title.title = book.title;
     card.querySelector("p").textContent = book.author;
@@ -178,23 +222,38 @@ export function createLibraryView(doc) {
     );
     star.setAttribute("aria-pressed", String(!!book.onShelf));
   }
-  return {
-    render({ books, filter, query, last, progress, detail }) {
+  const view = {
+    render(state) {
+      previous = state;
+      const { filter, query, progress, detail, positions } = state;
+      const books = orderBooks(state.books, sort.value, positions);
       const focusedCard = [...cards.values()].find((card) =>
         card.contains(doc.activeElement),
       );
       const selected = filterBooks(books, filter, query);
-      $("library-summary").textContent = query.trim()
-        ? `${selected.length} 本`
-        : "";
+      $("library-summary").textContent = `${selected.length} 本`;
       reconcileCards(
         $("library-grid"),
         books,
         new Set(selected.map((b) => b.id)),
         cards,
         createCard,
-        (card, book) => { updateCard(card, book); const fraction = progress(book); card.querySelector(".book-read-progress").textContent = fraction > 0 ? `${Math.round(fraction * 100)}%` : ""; },
+        (card, book) => {
+          updateCard(card, book);
+          const fraction = progress(book);
+          const percentage = Math.round(fraction * 100);
+          card.querySelector(".book-read-progress").textContent = fraction > 0 ? `${percentage}%` : "";
+          card.style.setProperty("--read", percentage + "%");
+        },
       );
+      // Keep keyboard traversal in shelf order without rebuilding covers on updates.
+      const active = doc.activeElement;
+      books.forEach((book, index) => {
+        const card = cards.get(book.id);
+        if (grid.children[index] !== card) grid.insertBefore(card, grid.children[index]);
+      });
+      if (focusedCard && !focusedCard.hidden && doc.activeElement !== active)
+        active.focus({ preventScroll: true });
       $("library-empty").hidden = selected.length > 0;
       $("empty-title").textContent = !books.length
         ? "暂无书籍"
@@ -207,18 +266,20 @@ export function createLibraryView(doc) {
       $("empty-action").dataset.emptyAction = books.length ? "clear" : "import";
       if (focusedCard?.hidden)
         (
-          nextVisibleCard(cards.values(), focusedCard)?.querySelector(
+          nextVisibleCard(grid.children, focusedCard)?.querySelector(
             ".shelf-star",
           ) ||
           (!selected.length
             ? $("empty-action")
             : doc.querySelector(`[data-filter="${filter}"]`))
         )?.focus({ preventScroll: true });
-      $("continue-reading").hidden = !!query.trim() || !selected.some(book => book.id === last?.id);
+      const last = state.last || selected.find(book => !book.processing || book.processing === "ready");
+      $("continue-reading").hidden = !!query.trim() || !last;
       if (last) {
         const fraction = progress(last),
           description = detail(last);
         const signature = JSON.stringify([
+          !!state.last,
           last.id,
           last.cover,
           last.title,
@@ -234,15 +295,16 @@ export function createLibraryView(doc) {
             !["comic", "pre-paginated"].includes(last.layout);
           const percent = Math.round(fraction * 100);
           $("continue-reading").innerHTML = `<article class="continue-card">
-            ${cover(last, true)}
+            <button class="featured-cover" data-read="${escapeHTML(last.id)}" aria-label="打开 ${escapeHTML(last.title)}">${cover(last)}</button>
             <div class="continue-copy">
-              <h2>${escapeHTML(last.title)}</h2>
-              <p>${escapeHTML(description)}<span aria-hidden="true"> · ${percent}%</span></p>
-              <progress class="continue-progress" aria-label="阅读进度" max="100" value="${percent}"></progress>
-            </div>
-            <div class="continue-actions">
-              <button class="primary-button" data-read="${escapeHTML(last.id)}">继续阅读 ${icon("forward")}</button>
-              ${canPalm ? `<button class="secondary-button palm-action" data-palm="${escapeHTML(last.id)}">${icon("palm")}掌上阅读</button>` : ""}
+              <h2 title="${escapeHTML(last.title)}">${escapeHTML(last.title)}</h2>
+              <p class="featured-author">${escapeHTML(last.author)}</p>
+              ${state.last ? `<div class="reading-position"><span>${escapeHTML(description)}</span><b>${percent}%</b></div>
+              <progress class="continue-progress" aria-label="阅读进度" max="100" value="${percent}"></progress>` : ""}
+              <div class="continue-actions">
+                <button class="primary-button" data-read="${escapeHTML(last.id)}">${state.last ? "继续阅读" : "开始阅读"} ${icon("arrow")}</button>
+                ${canPalm ? `<button class="secondary-button palm-action" title="掌上阅读" aria-label="掌上阅读" data-palm="${escapeHTML(last.id)}">${icon("palm")}</button>` : ""}
+              </div>
             </div>
           </article>`;
           continueSignature = signature;
@@ -258,4 +320,5 @@ export function createLibraryView(doc) {
         );
     },
   };
+  return view;
 }

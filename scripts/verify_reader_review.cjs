@@ -45,6 +45,11 @@ const {webkit,chromium}=require('playwright');
  assert.equal(await toc.evaluate(el=>el.matches(':modal')),true);
  const chapter=toc.locator('[data-index]').first();
  await chapter.focus();
+ // The dock closes immediately, but live columns reflow after the resize debounce.
+ await p.waitForFunction(() => {
+  const paper=document.querySelector('#text-paper');
+  return paper.clientWidth===paper.parentElement.clientWidth;
+ });
  const currentPage=await p.locator('#page-label').textContent();
  await p.keyboard.press('ArrowRight');
  assert.equal(await p.locator('#page-label').textContent(),currentPage);

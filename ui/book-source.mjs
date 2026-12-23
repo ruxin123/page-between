@@ -1,3 +1,5 @@
+import { scene } from "./lake.mjs";
+import { jacket } from "./jacket.mjs";
 import { escapeHTML as esc, icon, refreshDropdown } from "./shared.mjs";
 
 const isNovel = row => row.ref?.startsWith("fanqie:");
@@ -5,7 +7,7 @@ const serialLabel = value => value === true ? "连载中" : value === false ? "�
 const wordsLabel = value => value > 0 ? (value >= 10000 ? `${+(value / 10000).toFixed(1)} 万字` : `${value.toLocaleString("zh-CN")} 字`) : "";
 const coverImage = row => row.cover && isNovel(row)
   ? `<img data-source-cover src="/api/book-source/cover?url=${esc(encodeURIComponent(row.cover))}" alt="" loading="lazy" decoding="async">` : "";
-const sourceCover = (row, large = false) => `<span class="source-cover${large ? " source-cover-large" : ""}" aria-hidden="true"><span>${esc(row.title || "未命名")}</span>${isNovel(row) ? "" : `<small>${esc(row.format || "")}</small>`}${coverImage(row)}</span>`;
+const sourceCover = (row, large = false) => `<span class="source-cover${large ? " source-cover-large" : ""}" aria-hidden="true">${jacket(row.title || "未命名", isNovel(row) ? row.author : row.format)}${coverImage(row)}</span>`;
 const ratingBadge = value => value ? `<span class="source-rating" aria-label="评分 ${esc(value)} 分"><span aria-hidden="true">★</span> ${esc(value)}</span>` : "";
 const novelFacts = row => ratingBadge(row.rating) + [wordsLabel(row.words), serialLabel(row.serial)]
   .filter(Boolean).map(value => `<span class="source-fact">${esc(value)}</span>`).join("");
@@ -26,12 +28,16 @@ export function metadataHTML(detail) {
 export function createBookSource({ api, post, refresh }) {
   const page = document.getElementById("book-source-view");
   const native = window.webkit?.messageHandlers?.appNative;
-  page.innerHTML = `<div data-catalog><header class="page-heading"><div><h1>找书</h1></div><a class="secondary-button" href="#/settings/source">书源设置</a></header>
+  page.innerHTML = `<div data-catalog>
     <form data-search class="source-search">
-      <div class="search-field source-combo">
-        ${choice('name="provider" aria-label="书源"', '<option value="zlibrary">Z-Library</option><option value="fanqie">番茄小说</option>')}
-        <label class="source-query">${icon("search")}<input name="query" type="search" maxlength="500" placeholder="书名、作者或 ISBN" aria-label="搜索书籍"></label>
-        <button type="submit" class="primary-button">搜索</button>
+      <div class="discovery-banner">
+        <div class="discovery-sky" aria-hidden="true">${scene("headland")}</div>
+        <header class="page-heading"><div><h1>找书</h1></div><a class="secondary-button" href="#/settings/source">书源设置</a></header>
+        <div class="search-field source-combo">
+          ${choice('name="provider" aria-label="书源"', '<option value="zlibrary">Z-Library</option><option value="fanqie">番茄小说</option>')}
+          <label class="source-query">${icon("search")}<input name="query" type="search" maxlength="500" placeholder="书名、作者或 ISBN" aria-label="搜索书籍"></label>
+          <button type="submit" class="primary-button">搜索</button>
+        </div>
       </div>
       <details class="source-filters"><summary>筛选 ${icon("down")}</summary><div>
         <label class="search-field source-filter-author"><input name="author" placeholder="作者" aria-label="作者" maxlength="200"></label>
@@ -43,7 +49,7 @@ export function createBookSource({ api, post, refresh }) {
     <div data-discovery class="source-discovery" hidden>
       <div class="source-discovery-title"><h2>推荐阅读</h2><button type="button" data-rank-next class="source-refresh" hidden>${icon("refresh")}<span>换一批</span></button></div>
       <div class="filter-chips source-rank-controls" role="group" aria-label="推荐筛选">
-        ${choice('data-rank-board aria-label="榜单"', '<option value="1">阅读榜</option><option value="2">新书榜</option>')}
+        ${choice('data-rank-board aria-label="榜单"', '<option value="2">阅读榜</option><option value="1">新书榜</option>')}
         ${choice('data-rank-group aria-label="频道"', '<option value="1">男生频道</option><option value="0">女生频道</option>')}
         ${choice('data-rank-category aria-label="题材"', '<option value="">全部题材</option>')}
       </div>
@@ -78,83 +84,128 @@ export function createBookSource({ api, post, refresh }) {
   const rankNext = $("[data-rank-next]");
   const results = $("[data-results]");
   let nextRankOffset;
-  let cursor, submittedQuery, revision = 0, detailRevision = 0, rows = [], selected, task = null, listScroll = 0, browsing = false;
+  let cursor, submittedQuery, revision = 0, detailRevision = 0, rows = [], selected, listScroll = 0, browsing = false;
   const isFanqie = () => searchForm.elements.provider.value === "fanqie";
-  const busy = () => task && ["starting", "downloading", "importing"].includes(task.status);
+  const tasks = new Map();
+  const busy = task => ["starting", "queued", "downloading", "importing"].includes(task?.status);
+  const canOpenImport = task => !!task?.book?.id && !task.bookId &&
+    (task.status === "ready" || busy(task));
+
   function renderTask() {
-    taskBar.hidden = taskLink.hidden = !task;
+    const current = tasks.get(selected?.ref);
     const button = $("[data-download]");
-    if (!task) {
-      if (button?.dataset.available === "true") {
-        button.disabled = false;
-        button.innerHTML = icon("import") + "下载导入";
-      }
-      return;
-    }
-    const progress = task.progress;
-    const added = task.updatedChapters;
-    const label = task.note || (task.status === "ready" ? task.bookId ? added ? `已更新 ${added} 章` : "已是最新" : task.duplicate ? "书库中已有此书" : "已加入书库"
-      : task.status === "error" ? task.error : task.status === "importing" ? "正在写入书库…"
-      : progress ? `正在下载 ${progress.done} / ${progress.total} 章` : task.bookId ? "正在检查更新…" : "正在下载…");
-    taskLink.textContent = task.bookId ? (busy() ? "更新中…" : label) : task.status === "ready" ? "下载完成" : task.status === "error" ? "下载未完成" : "下载中…";
-    taskBar.innerHTML = `<span role="status">${esc(label)}</span>${task.status === "ready" ? `<a class="primary-button" data-open-download href="${readLink(task)}">${added ? "阅读新章" : "开始阅读"}</a>` : ""}${busy() ? "" : `<button class="icon-button" data-dismiss aria-label="关闭下载状态">${icon("close")}</button>`}`;
-    const open = taskBar.querySelector("[data-open-download]");
-    if (open) open.onclick = event => { event.preventDefault(); openDownloaded(); };
-    const dismiss = taskBar.querySelector("[data-dismiss]");
-    if (dismiss) dismiss.onclick = () => { task = null; renderTask(); };
-    if (!button) return;
-    if (task.status === "ready" && selected?.ref === task.ref) {
-      button.disabled = false;
-      button.textContent = "开始阅读";
-    } else {
-      button.disabled = !!busy() || button.dataset.available !== "true";
-      if (button.dataset.available === "true") {
-        const resumable = task.status === "error" && selected?.ref === task.ref && progress?.done > 0;
+    if (button) {
+      const available = button.dataset.available === "true";
+      button.disabled = !canOpenImport(current) && (busy(current) || !available);
+      if (canOpenImport(current)) button.textContent = "开始阅读";
+      else if (busy(current)) button.textContent = current.status === "queued" ? "排队中" : "下载中…";
+      else if (available) {
+        const resumable = ["paused", "error"].includes(current?.status) && !current.bookId && current.progress?.done > 0;
         button.innerHTML = icon("import") + (resumable ? "继续下载" : "下载导入");
       }
+    }
+    // Finished updates report back through the library card that started them.
+    const visible = [...tasks.values()].filter(task => !task.bookId || busy(task) || task.status === "paused");
+    const active = visible.filter(busy);
+    taskBar.hidden = taskLink.hidden = !visible.length;
+    taskLink.textContent = active.length ? `下载中 · ${active.length}`
+      : visible.some(task => ["paused", "error"].includes(task.status)) ? "下载未完成" : "下载完成";
+    for (const row of [...taskBar.children]) {
+      if (!visible.some(task => task.ref === row.dataset.ref)) row.remove();
+    }
+    for (const task of visible) {
+      let row = [...taskBar.children].find(el => el.dataset.ref === task.ref);
+      if (!row) {
+        row = document.createElement("div");
+        row.className = "source-task-row";
+        row.dataset.ref = task.ref;
+        taskBar.prepend(row);
+      }
+      const title = task.title || task.book?.title || task.ref;
+      const progress = task.progress;
+      const ratio = progress?.total > 0 ? Math.min(1, Math.max(0, progress.done / progress.total)) : 0;
+      row.style.setProperty("--download", ratio * 100 + "%");
+      const readableChapters = task.book?.readable;
+      const readyHint = task.status === "downloading" && readableChapters > 0
+        ? ` · 可读 ${readableChapters} 章` : "";
+      const label = task.note || (task.status === "ready" ? task.duplicate ? "书库中已有此书" : "已加入书库"
+        : task.status === "error" ? task.error : task.status === "importing" ? "正在写入书库…"
+        : task.status === "queued" ? "排队中"
+        : task.status === "paused" ? `已保存 ${progress.done} / ${progress.total} 章`
+        : progress ? `${progress.done} / ${progress.total} 章${readyHint}` : task.bookId ? "正在检查更新…" : "正在下载…");
+      const readable = canOpenImport(task);
+      if (row.dataset.status !== task.status || row.dataset.id !== (task.id || "") ||
+          row.dataset.readable !== String(readable)) {
+        row.dataset.readable = String(readable);
+        row.dataset.status = task.status;
+        row.dataset.id = task.id || "";
+        row.innerHTML = `<div class="source-task-info"><strong title="${esc(title)}">${esc(title)}</strong><span role="status"></span></div>
+          ${readable ? `<a class="primary-button" data-open-download href="${readLink(task)}">开始阅读</a>` : ""}
+          ${task.status === "paused" || (task.status === "error" && !task.bookId) ? `<button class="secondary-button" data-retry>${progress?.done ? "继续下载" : "重试"}</button>` : ""}
+          ${busy(task) ? "" : `<button class="icon-button" data-dismiss aria-label="关闭下载状态">${icon("close")}</button>`}`;
+        const open = row.querySelector("[data-open-download]");
+        if (open) open.onclick = event => { event.preventDefault(); openDownloaded(task); };
+        const retry = row.querySelector("[data-retry]");
+        if (retry) retry.onclick = () => startDownload({ ref: task.ref, title, parse: task.parse, book: task.bookId });
+        const dismiss = row.querySelector("[data-dismiss]");
+        if (dismiss) dismiss.onclick = () => {
+          tasks.delete(task.ref);
+          renderTask();
+          if (task.id) post("/api/book-source/dismiss", { id: task.id }).catch(() => {});
+        };
+      }
+      const status = row.querySelector('[role="status"]');
+      if (status.textContent !== label) status.textContent = label;
     }
   }
   function readLink(value) {
     const added = value.updatedChapters;
     return `#/read/${encodeURIComponent(value.book.id)}${added ? `/${value.book.chapters.length - added + 1}` : ""}`;
   }
-  async function openDownloaded() {
-    const value = task;
+  async function openDownloaded(value) {
     if (!value?.book) return;
     try {
       await refresh();
       location.hash = readLink(value);
     } catch (error) {
-      if (task === value) { task.note = "书库刷新未完成，请再次点击开始阅读。"; renderTask(); }
+      if (tasks.get(value.ref) === value) { value.note = "书库刷新未完成，请再次点击开始阅读。"; renderTask(); }
     }
   }
-  async function monitor(value) {
-    task = value;
+  async function monitor(task) {
+    tasks.set(task.ref, task);
     renderTask();
     try {
-      while (busy()) {
-        await new Promise(resolve => setTimeout(resolve, 800));
-        task = await api("/api/book-source/task?id=" + encodeURIComponent(task.id));
+      while (busy(task)) {
+        await new Promise(resolve => setTimeout(resolve, task.status === "queued" ? 2000 : 800));
+        Object.assign(task, await api("/api/book-source/task?id=" + encodeURIComponent(task.id)));
         renderTask();
       }
       if (task.status === "ready") await refresh().catch(() => {});
     } catch (error) {
-      task = { ...task, status: "error", error: error.message };
+      Object.assign(task, { status: "error", error: error.message });
       renderTask();
     }
+    return task;
   }
   api("/api/book-source/task").then(data => {
-    if (!task && data.task) monitor(data.task);
+    for (const task of data.tasks ?? (data.task ? [data.task] : [])) {
+      if (tasks.has(task.ref)) continue;
+      if (busy(task)) monitor(task);
+      else if (!task.bookId || task.status === "paused") tasks.set(task.ref, task);
+    }
+    renderTask();
   }).catch(() => {});
   const status = (message, failed = false) => {
-    $("[data-status]").textContent = message;
-    $(".source-results-heading").hidden = !message;
+    const heading = $(".source-results-heading");
+    heading.querySelector("[data-status]").textContent = message;
+    heading.hidden = !message;
+    heading.toggleAttribute("data-error", failed);
     if (sourceWeb) sourceWeb.hidden = !failed || searchForm.elements.provider.value !== "zlibrary";
   };
   function rowMarkup(items, empty) {
     return items.length ? items.map((row, index) => isNovel(row)
-      ? `<button class="source-result source-novel" data-index="${index}">${sourceCover(row)}<span class="source-novel-copy"><strong>${esc(row.title)}</strong><small>${esc([row.author, row.category].filter(Boolean).join(" · "))}</small><small data-novel-facts>${novelFacts(row)}</small></span></button>`
-      : `<button class="source-result" data-index="${index}">${sourceCover(row)}<span><strong>${esc(row.title || "未命名")}</strong><small>${esc([row.author, row.publisher, row.year].filter(Boolean).join(" · "))}</small><small>${esc([row.language, row.pages ? row.pages + " 页" : "", row.format?.toUpperCase(), row.size_mb ? row.size_mb + " MB" : ""].filter(Boolean).join(" · "))}</small></span><span>›</span></button>`).join("") : empty ? `<p>${esc(empty)}</p>` : "";
+      ? `<button class="source-result source-novel" data-index="${index}">${sourceCover(row)}<span class="source-novel-copy"><strong>${Number.isInteger(row.rank) ? `<span class="source-place" aria-label="第 ${row.rank} 名">${String(row.rank).padStart(2, "0")}</span>` : ""}${esc(row.title)}</strong><small>${esc([row.author, row.category].filter(Boolean).join(" · "))}</small><small data-novel-facts>${novelFacts(row)}</small></span></button>`
+      : `<button class="source-result" data-index="${index}">${sourceCover(row)}<span><strong>${esc(row.title || "未命名")}</strong><small>${esc([row.author, row.publisher, row.year].filter(Boolean).join(" · "))}</small><small>${esc([row.language, row.pages ? row.pages + " 页" : "", row.format?.toUpperCase(), row.size_mb ? row.size_mb + " MB" : ""].filter(Boolean).join(" · "))}</small></span><span>›</span></button>`).join("") : empty ? `<div class="empty-state still-water">${scene("buoy")}${esc(empty)}</div>` : "";
   }
   function renderRows(empty = "未找到书籍", prepared = null) {
     results.classList.toggle("source-novel-grid", isFanqie() && rows.length > 0);
@@ -263,6 +314,13 @@ export function createBookSource({ api, post, refresh }) {
     const provider = form.elements.provider.value;
     if (!more) submittedQuery = form.elements.query.value;
     if (isFanqie() && !submittedQuery.trim()) return discover();
+    if (!more) {
+      // A new query supersedes both the old results and their empty state.
+      rows = [];
+      cursor = undefined;
+      moreButton.hidden = true;
+      renderRows("");
+    }
     browsing = false;
     $("[data-discovery]").hidden = true;
     $("[data-return-rank]").hidden = !isFanqie();
@@ -358,7 +416,7 @@ export function createBookSource({ api, post, refresh }) {
       const tooLarge = Number(book.size_mb) > 200;
       const canImport = !!supportedFormats?.has(format) && !tooLarge;
       $("[data-detail]").innerHTML = `<div class="source-detail-hero">${sourceCover(book, true)}<div class="source-detail-title"><h1 tabindex="-1">${esc(book.title || "未命名")}</h1>${book.author || (isNovel(book) && book.rating) ? `<p class="source-author">${book.author ? `<span>${esc(book.author)}</span>` : ""}${isNovel(book) ? ratingBadge(book.rating) : ""}</p>` : ""}<div class="source-acquire"><button data-download data-available="${canImport}" class="primary-button" ${canImport ? "" : "disabled"}>${canImport ? icon("import") + "下载导入" : tooLarge ? "超过 200 MB" : supportedFormats ? "暂不支持此格式" : "暂时无法确认格式"}</button>${!supportedFormats ? '<button data-retry-formats class="secondary-button">重试</button>' : ""}<label ${canImport && !isNovel(book) ? "" : "hidden"}><input type="checkbox" class="ui-switch" role="switch" data-parse ${["pdf", "txt", "djvu"].includes(format) ? "checked" : ""}>文档解析</label></div></div></div><div class="source-detail-body">${metadataHTML(book)}</div>`;
-      $("[data-download]").onclick = () => task?.status === "ready" && task.ref === row.ref ? openDownloaded() : download(row);
+      $("[data-download]").onclick = () => canOpenImport(tasks.get(ref)) ? openDownloaded(tasks.get(ref)) : download({ ...book, ref });
       const retry = $("[data-retry-formats]");
       if (retry) retry.onclick = () => showDetail(ref);
       renderTask();
@@ -368,21 +426,20 @@ export function createBookSource({ api, post, refresh }) {
     }
   }
   async function download(row) {
-    if (busy()) return;
-    const parse = $("[data-parse]").checked;
-    await startDownload({ ref: row.ref, parse });
+    if (busy(tasks.get(row.ref))) return;
+    await startDownload({ ref: row.ref, title: row.title, parse: $("[data-parse]").checked });
   }
   async function startDownload(payload) {
-    if (busy()) throw new Error("已有下载正在进行。");
-    task = { ref: payload.ref, bookId: payload.book, status: "starting" };
+    if (busy(tasks.get(payload.ref))) throw new Error("这本书正在下载或更新。");
+    const task = { ref: payload.ref, title: payload.title, parse: payload.parse, bookId: payload.book, status: "starting" };
+    tasks.set(task.ref, task);
     renderTask();
     try {
-      await monitor(await post("/api/book-source/download", payload));
+      Object.assign(task, await post("/api/book-source/download", payload));
     } catch (error) {
-      task = { ...task, status: "error", error: error.message };
-      renderTask();
+      Object.assign(task, { status: "error", error: error.message });
     }
-    return task;
+    return monitor(task);
   }
   return {
     async update(book) {

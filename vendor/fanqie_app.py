@@ -85,6 +85,10 @@ class RetryableBatchError(AppApiError):
         self.retry_after = retry_after
 
 
+class MissingChapterData(RetryableBatchError):
+    """The chapter response has no usable data block."""
+
+
 # --------------------------------------------------------------------------- #
 # 基础密码学
 # --------------------------------------------------------------------------- #
@@ -660,9 +664,9 @@ class FanqieAppApi:
             payload = response.json()
         except ValueError:
             raise AppApiError("章节接口返回了非 JSON 数据") from None
-        data = payload.get("data")
+        data = payload.get("data") if isinstance(payload, dict) else None
         if not isinstance(data, dict) or not data:
-            raise RetryableBatchError("章节接口缺少正文数据", 15)
+            raise MissingChapterData("章节接口缺少正文数据", 15)
 
         result: Dict[str, str] = {}
         invalid = 0
@@ -693,7 +697,7 @@ class FanqieAppApi:
             try:
                 return self._fetch_batch(batch, book_id)
             except RetryableBatchError as error:
-                if error.retry_after > 60:
+                if error.retry_after > 60 or (attempt and isinstance(error, MissingChapterData)):
                     raise
                 wait = max(15 * (attempt + 1), error.retry_after)
                 logging.getLogger(__name__).warning("%s，%.0f 秒后重试当前批次", error, wait)

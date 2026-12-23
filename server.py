@@ -62,11 +62,14 @@ import fanqie_source
 
 SOURCE_TASKS = {}
 SOURCE_LOCK = threading.Lock()
-SOURCE_RESUME = {}
+SOURCE_PARTIALS = DATA.with_name(DATA.name + "-fanqie-downloads")
+SOURCE_WORKERS = ThreadPoolExecutor(max_workers=3, thread_name_prefix="book-download")
+SOURCE_BUSY = {"queued", "downloading", "importing"}
+SOURCE_CAPACITY = 32
 BOOK_ARCHIVES = threading.Lock()
 
 
-def publish_fanqie_update(previous, source):
+def publish_fanqie_update(previous, source, *, pending=None):
     original = path_for(previous["originalUrl"])
     root = (BOOK_ROOT / previous["id"]).resolve()
     content = root / "content"
@@ -76,7 +79,8 @@ def publish_fanqie_update(previous, source):
         metadata = epub_metadata(staging / "content", published_content=content)
         old = previous["chapters"]
         new = metadata["chapters"]
-        if (metadata.get("sourceRef") != previous["sourceRef"] or len(new) <= len(old)
+        if (metadata.get("sourceRef") != previous["sourceRef"] or len(new) < len(old)
+                or (len(new) == len(old) and not previous.get("sourcePending"))
                 or [chapter["url"] for chapter in new[:len(old)]] != [chapter["url"] for chapter in old]):
             raise ValueError("新目录与当前版本不匹配，暂时无法更新。")
         # Keep the existing XHTML files and URLs so saved text anchors remain valid.
@@ -92,6 +96,8 @@ def publish_fanqie_update(previous, source):
                 target = path_for(chapter["url"])
                 target.parent.mkdir(parents=True, exist_ok=True)
                 os.replace(staging / "content" / target.relative_to(content), target)
+            for name in ("nav.xhtml", "book.opf"):
+                os.replace(staging / "content" / "EPUB" / name, content / "EPUB" / name)
             if metadata.get("cover") and not latest.get("cover"):
                 target = path_for(metadata["cover"])
                 os.replace(staging / "content" / target.relative_to(content), target)
@@ -99,13 +105,66 @@ def publish_fanqie_update(previous, source):
             updated = update_book(previous["id"], {
                 "chapters": old + new[len(old):], "toc": metadata["toc"], "tocSource": metadata["tocSource"],
                 "cover": latest.get("cover") or metadata.get("cover"), "sourceSerial": metadata.get("sourceSerial"),
-                "originalUrl": url_for(revision), "sourceHash": digest,
+                "originalUrl": url_for(revision), "sourceHash": digest, "sourcePending": pending,
             })
             try:
-                original.unlink(missing_ok=True)
+                if original != revision:
+                    original.unlink(missing_ok=True)
             except OSError:
                 pass
         return updated, len(new) - len(old)
+
+
+def add_fanqie_preview(source, total):
+    # Use a stable library ID independent of the changing archive hash.
+    book = import_book(source, enabled=False, ident=uuid.uuid4().hex[:24])
+    book["sourcePending"] = total
+    with MUTEX:
+        collection = library()
+        collection["books"].append(book)
+        save(BOOK_ROOT / book["id"] / "book.json", book)
+        save(DATA / "library.json", collection)
+    return book
+
+
+def readable_book(book):
+    return {"id": book["id"], "title": book["title"], "readable": len(book["chapters"])}
+
+
+def restore_source_downloads():
+    # Restore controls, not network activity. Recheck the current directory and
+    # the contents of each chapter when the reader chooses to resume.
+    partial = {
+        book["sourceRef"]: book for book in library()["books"]
+        if book.get("sourcePending") and book.get("sourceRef") and not book.get("deletedAt")
+    }
+    for record in SOURCE_PARTIALS.glob("*/task.json"):
+        folder = record.parent
+        if not fanqie_source.ID.fullmatch(folder.name) or folder.is_symlink():
+            continue
+        try:
+            info = load(record, {})
+            ids = info["ids"]
+            if not isinstance(ids, list) or not all(
+                isinstance(item, str) and fanqie_source.ID.fullmatch(item) for item in ids
+            ):
+                continue
+            done = len(set(ids).intersection(path.stem for path in folder.glob("*.json")))
+            if not done:
+                continue
+            ident = uuid.uuid4().hex
+            task = {
+                "id": ident, "ref": fanqie_source.PREFIX + folder.name, "status": "paused",
+                "title": info["title"], "parse": info.get("parse", False),
+                "progress": {"done": done, "total": len(ids)},
+            }
+            if info.get("bookId"):
+                task["bookId"] = info["bookId"]
+            elif task["ref"] in partial:
+                task["book"] = readable_book(partial[task["ref"]])
+            SOURCE_TASKS[ident] = task
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
 
 
 def source_download(payload):
@@ -119,36 +178,88 @@ def source_download(payload):
         previous = book_for(update_id)
         if not previous or previous.get("sourceRef") != ref or not ref.startswith(fanqie_source.PREFIX):
             raise ValueError("找不到可以更新的番茄小说。")
+    title = previous.get("title") if previous else payload.get("title")
+    if previous and previous.get("sourcePending"):
+        previous = None
+        update_id = None
+    checkpoint = {}
+    if ref.startswith(fanqie_source.PREFIX):
+        number = ref.removeprefix(fanqie_source.PREFIX)
+        if not fanqie_source.ID.fullmatch(number):
+            raise ValueError("番茄作品标识无效。")
+        folder = SOURCE_PARTIALS / number
+        if folder.is_symlink():
+            raise ValueError("下载目录无效。")
+        checkpoint = {"folder": folder, "bookId": update_id, "parse": enabled}
     with SOURCE_LOCK:
-        if any(task["status"] in {"downloading", "importing"} for task in SOURCE_TASKS.values()):
-            raise ValueError("已有下载正在进行。")
-        if not any(task["ref"] == ref and task.get("bookId") == update_id and task["status"] == "error" for task in SOURCE_TASKS.values()):
-            SOURCE_RESUME.clear()
-        SOURCE_TASKS.clear()
+        for current in SOURCE_TASKS.values():
+            if current["ref"] == ref and current["status"] in SOURCE_BUSY:
+                if current.get("bookId") == update_id:
+                    return dict(current)
+                raise ValueError("这本书正在下载或更新。")
+        if sum(t["status"] in SOURCE_BUSY for t in SOURCE_TASKS.values()) >= SOURCE_CAPACITY:
+            raise ValueError("下载队列已满，请稍后再试。")
         ident = uuid.uuid4().hex
-        task = {"id": ident, "ref": ref, "status":"downloading"}
+        task = {"id": ident, "ref": ref, "parse": enabled, "status": "queued"}
+        if isinstance(title, str) and title.strip():
+            task["title"] = title.strip()[:200]
         if previous:
             task["bookId"] = update_id
         SOURCE_TASKS[ident] = task
+
+    def finish(status, **result):
+        if status == "ready" and checkpoint.get("folder"):
+            shutil.rmtree(checkpoint["folder"], ignore_errors=True)
+        with SOURCE_LOCK:
+            task.update(status=status, **result)
+            # Keep recent results for polling without evicting slow or queued books.
+            SOURCE_TASKS[ident] = SOURCE_TASKS.pop(ident)
+            finished = [i for i, t in SOURCE_TASKS.items() if t["status"] not in SOURCE_BUSY]
+            for old in finished[:-SOURCE_CAPACITY]:
+                del SOURCE_TASKS[old]
+
     def run():
+        task["status"] = "downloading"
         folder = book_source.DOWNLOADS / ident
         try:
             def progress(done, total):
                 task["progress"] = {"done": done, "total": total}
             if previous:
-                source = book_source.acquire(ref, folder, progress=progress, checkpoint=SOURCE_RESUME, previous=path_for(previous["originalUrl"]))
+                source = book_source.acquire(ref, folder, progress=progress, checkpoint=checkpoint, previous=path_for(previous["originalUrl"]))
                 task["status"] = "importing"
                 book, added = publish_fanqie_update(previous, source) if source else (previous, 0)
-                SOURCE_RESUME.clear()
-                task.update(status="ready", book=book, updatedChapters=added)
+                finish(status="ready", book=book, updatedChapters=added)
                 return
+            preview = None
             if ref.startswith(fanqie_source.PREFIX):
                 existing = next((book for book in library()["books"] if book.get("sourceRef") == ref), None)
                 if existing:
                     book = set_book_deleted(existing["id"], False) if existing.get("deletedAt") else existing
-                    task.update(status="ready", book=book, duplicate=True)
-                    return
-            source = book_source.acquire(ref, folder, progress=progress, checkpoint=SOURCE_RESUME)
+                    if not book.get("sourcePending"):
+                        finish(status="ready", book=book, duplicate=True)
+                        return
+                    preview = book
+                    task["book"] = readable_book(book)
+                    checkpoint["published"] = len(book["chapters"])
+
+                def publish(path, total):
+                    nonlocal preview
+                    if preview is None:
+                        preview = add_fanqie_preview(path, total)
+                    else:
+                        preview, _ = publish_fanqie_update(preview, path, pending=total)
+                    task["book"] = readable_book(preview)
+
+                checkpoint["publish"] = publish
+            source = book_source.acquire(ref, folder, progress=progress, checkpoint=checkpoint)
+            if preview is not None:
+                task["status"] = "importing"
+                book, _ = publish_fanqie_update(preview, source)
+                if enabled:
+                    book = update_book(book["id"], {"parseEnabled": True})
+                    start_job(book["id"])
+                finish(status="ready", book=book, duplicate=False)
+                return
             if source.suffix.lower() not in SUPPORTED:
                 raise ValueError("页间暂不支持这个下载格式，请选择其他版本。")
             task["status"] = "importing"
@@ -166,15 +277,14 @@ def source_download(payload):
                         save(DATA / "library.json", collection)
                     if book["parseEnabled"]:
                         start_job(book["id"])
-                SOURCE_RESUME.clear()
-                task.update(status="ready", book=book, duplicate=duplicate)
+                finish(status="ready", book=book, duplicate=duplicate)
         except (ValueError, OSError) as error:
-            task.update(status="error", error=str(error) if isinstance(error, ValueError) else "下载导入未完成，请重试。")
+            finish(status="error", error=str(error) if isinstance(error, ValueError) else "下载导入未完成，请重试。")
         except Exception:
-            task.update(status="error", error="导入未完成，请选择其他格式或重试。")
+            finish(status="error", error="导入未完成，请选择其他格式或重试。")
         finally:
             shutil.rmtree(folder, ignore_errors=True)
-    threading.Thread(target=run, daemon=True).start()
+    SOURCE_WORKERS.submit(run)
     return dict(task)
 
 MUTEX = threading.RLock()
@@ -709,12 +819,23 @@ class Handler(SimpleHTTPRequestHandler):
             if route.path == "/api/book-source/task":
                 ident = query.get("id", [""])[0]
                 with SOURCE_LOCK:
-                    task = SOURCE_TASKS.get(ident) if ident else next(iter(SOURCE_TASKS.values()), None)
-                if not ident:
-                    return self.json({"task": dict(task) if task else None})
-                if not task:
-                    raise ValueError("下载任务已过期。")
-                return self.json(dict(task))
+                    if ident:
+                        if ident not in SOURCE_TASKS:
+                            raise ValueError("下载任务已过期。")
+                        result = dict(SOURCE_TASKS[ident])
+                    else:
+                        latest = {task["ref"]: task for task in SOURCE_TASKS.values()}
+                        tasks = []
+                        for task in SOURCE_TASKS.values():
+                            if task is not latest[task["ref"]] or task.get("dismissed"):
+                                continue
+                            summary = dict(task)
+                            if "book" in summary:
+                                book = summary["book"]
+                                summary["book"] = readable_book(book) if "chapters" in book else book
+                            tasks.append(summary)
+                        result = {"tasks": tasks, "task": tasks[-1] if tasks else None}
+                return self.json(result)
             if route.path in {"/api/margins", "/api/margins/item"}:
                 book = book_for(query.get("book", [""])[0])
                 if not book:
@@ -899,6 +1020,7 @@ class Handler(SimpleHTTPRequestHandler):
                         "layout.css",
                         "epub-reader.css",
                         "assets/favicon.svg",
+                        "assets/paper-boat.png",
                     )
                 }
                 if route.path != "/" and not (
@@ -1039,7 +1161,7 @@ class Handler(SimpleHTTPRequestHandler):
             )
             if route.path == "/api/book-source/settings":
                 with SOURCE_LOCK:
-                    if any(task["status"] in {"downloading", "importing"} for task in SOURCE_TASKS.values()):
+                    if any(task["status"] in SOURCE_BUSY for task in SOURCE_TASKS.values()):
                         raise ValueError("下载完成后再更改书源账号。")
                     return self.json(book_source.configure(payload))
             if route.path in {"/api/margins", "/api/margins/export"}:
@@ -1064,6 +1186,19 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.json(book_source.install_component())
             if route.path == "/api/book-source/query":
                 return self.json(book_source.call(payload))
+            if route.path == "/api/book-source/dismiss":
+                with SOURCE_LOCK:
+                    task = SOURCE_TASKS.get(book_source.bounded(payload.get("id"), 64))
+                    if task and task["status"] not in SOURCE_BUSY:
+                        task["dismissed"] = True
+                        if task["ref"].startswith(fanqie_source.PREFIX) and not any(
+                            other["ref"] == task["ref"] and other["status"] in SOURCE_BUSY
+                            for other in SOURCE_TASKS.values()
+                        ):
+                            number = task["ref"].removeprefix(fanqie_source.PREFIX)
+                            if fanqie_source.ID.fullmatch(number) and not (SOURCE_PARTIALS / number).is_symlink():
+                                (SOURCE_PARTIALS / number / "task.json").unlink(missing_ok=True)
+                return self.json({"ok": True})
             if route.path == "/api/book-source/download":
                 return self.json(source_download(payload))
             if re.fullmatch(
@@ -1598,6 +1733,7 @@ def main():
             os.killpg(os.getpgrp(), signal.SIGTERM)
 
         threading.Thread(target=follow_parent, daemon=True).start()
+    restore_source_downloads()
     resume_pending_jobs()
     PDF_PREPARATION.restore(library()["books"])
     if APP_MODE:
@@ -1607,7 +1743,7 @@ def main():
     def scheduled_backups():
         while True:
             try:
-                if not RUNNING and not any(task["status"] in {"downloading", "importing"} for task in list(SOURCE_TASKS.values())):
+                if not RUNNING and not any(task["status"] in SOURCE_BUSY for task in list(SOURCE_TASKS.values())):
                     with BOOK_ARCHIVES:
                         local_backup.automatic(backup_snapshot)
             except (OSError, ValueError):

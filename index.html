@@ -10,7 +10,7 @@
     />
     <title>页间 · 书库</title>
     <link rel="icon" href="/assets/favicon.svg" />
-    <link rel="stylesheet" href="/layout.css?v=2.63" />
+    <link rel="stylesheet" href="/layout.css?v=2.66" />
   </head>
   <body data-theme="paper" data-view="library">
     <div id="startup" class="startup" role="status" aria-label="正在打开书库">
@@ -23,16 +23,17 @@
     </div>
     <div id="workspace" class="workspace" hidden>
       <aside class="app-rail" aria-label="应用导航">
-        <a class="wordmark" href="#/library"><span>间</span>页间</a>
+        <a class="wordmark" href="#/library"><img src="/assets/favicon.svg" width="38" height="38" alt="">页间</a>
         <nav>
           <a href="#/library" data-nav="library"
             ><i data-icon="library"></i>书库</a
           >
           <a id="book-source-open" href="#/source" data-nav="source"
-            ><i data-icon="search"></i>找书</a
+            ><i data-icon="compass"></i>找书</a
           >
         </nav>
         <section id="folder-navigation" aria-label="书籍文件夹"></section>
+        <div class="rail-inlet" aria-hidden="true"></div>
         <div class="rail-foot">
           <button
             id="jobs-open"
@@ -43,6 +44,7 @@
             <i data-icon="import"></i><span id="task-label">导入与处理</span
             ><span id="running-count" hidden></span>
           </button>
+          <button type="button" id="night-switch" class="icon-button" aria-label="切换夜间主题"><i data-icon="moon"></i></button>
           <a href="#/settings" data-nav="settings"
             ><i data-icon="settings"></i>设置</a
           >
@@ -56,16 +58,6 @@
               <h1 id="library-title">书库</h1>
               <p id="library-summary" role="status"></p>
             </div>
-            <div class="library-heading-actions"><button class="primary-button" id="import-open"><i data-icon="plus"></i>导入书籍</button><details class="library-management"><summary aria-label="书库管理">⋯</summary><button id="removed-books-open" class="secondary-button">最近删除</button></details></div>
-          </header>
-          <div id="continue-reading"></div>
-          <div class="library-tools">
-            <div class="filter-chips" id="shelf-filters">
-              <button data-filter="all" aria-pressed="true">所有类型</button
-              ><button data-filter="pinned" aria-pressed="false">常读</button
-              ><button data-filter="小说" aria-pressed="false">小说</button
-              ><button data-filter="学习" aria-pressed="false">学习</button>
-            </div>
             <label class="search-field library-search"
               ><i data-icon="search"></i
               ><input
@@ -74,12 +66,32 @@
                 placeholder="搜索书名或作者"
                 aria-label="搜索书籍"
             /></label>
+            <div class="library-heading-actions"><button class="primary-button" id="import-open"><i data-icon="plus"></i>导入书籍</button><details class="library-management"><summary aria-label="书库管理" title="书库管理"><i data-icon="more"></i></summary><button id="removed-books-open" class="secondary-button">最近删除</button></details></div>
+          </header>
+          <div id="continue-reading"></div>
+          <div class="library-tools">
+            <div class="filter-chips" id="shelf-filters">
+              <button data-filter="all" aria-pressed="true">全部</button
+              ><button data-filter="pinned" aria-pressed="false">常读</button
+              ><button data-filter="小说" aria-pressed="false">小说</button
+              ><button data-filter="学习" aria-pressed="false">学习</button>
+            </div>
+            <div class="shelf-controls">
+              <select id="library-sort" aria-label="书籍排序">
+                <option value="default">默认排序</option>
+                <option value="recent">最近阅读</option>
+                <option value="title">书名顺序</option>
+                <option value="progress">阅读进度</option>
+              </select>
+              <div class="view-modes" role="group" aria-label="书库视图">
+                <button data-layout="grid" aria-label="封面视图" title="封面视图" aria-pressed="true"><i data-icon="grid"></i></button>
+                <button data-layout="list" aria-label="列表视图" title="列表视图" aria-pressed="false"><i data-icon="list"></i></button>
+              </div>
+            </div>
           </div>
           <div class="book-grid" id="library-grid"></div>
           <div class="empty-state library-empty" id="library-empty" hidden>
-            <span class="empty-art" aria-hidden="true"
-              ><i data-icon="pages"></i
-            ></span>
+            <span class="empty-art" aria-hidden="true"></span>
             <h2 id="empty-title">暂无书籍</h2>
             <button
               id="empty-action"
@@ -232,7 +244,7 @@
             aria-labelledby="tab-data"
             hidden
           >
-            <div class="data-summary">
+            <div class="settings-card data-summary">
               <div><small>书籍</small><strong id="data-books">—</strong></div>
               <div>
                 <small>书库与记录</small><strong id="data-size">—</strong>
@@ -241,55 +253,61 @@
                 <small>可重建缓存</small><strong id="data-cache-size">—</strong>
               </div>
             </div>
-            <fieldset id="data-actions">
-              <h2>设备迁移</h2>
-              <p class="setting-note">合并书籍和阅读记录，保留已有进度与排版。服务密钥不会迁移。</p>
-              <p id="transfer-preview" class="setting-note" role="status"></p><details hidden><summary>跳过的书籍</summary><p id="transfer-skipped" class="setting-note"></p></details><div class="service-actions"><button id="transfer-export" class="secondary-button">导出迁移包</button><button id="transfer-import" class="secondary-button">导入迁移包…</button></div>
-              <input type="file" id="transfer-file" accept=".pbtransfer" hidden />
-              <h2>备份与恢复</h2>
-              <p class="setting-note">完整备份不含服务凭据。</p>
-              <label class="setting-row">本地自动备份<select id="backup-frequency"><option value="off">关闭</option><option value="daily">每天</option><option value="weekly">每周</option></select></label>
-              <p class="setting-note">自动备份保留最近 3 份。</p><p id="backup-last" class="setting-note" role="status"></p>
-              <div class="service-actions">
-                <button id="data-backup" class="primary-button">
-                  保存完整备份</button
-                ><button id="data-restore" class="secondary-button">
-                  选择备份恢复…</button
-                ><button id="data-reveal" class="secondary-button" hidden>
-                  查看数据文件夹
-                </button>
-              </div>
-              <input
-                type="file"
-                id="data-restore-file"
-                accept=".pbbackup"
-                hidden
-              />
-              <div id="data-restore-review" class="data-restore-review" hidden>
-                <h3>恢复前确认</h3>
-                <p id="data-restore-summary"></p>
-                <div class="service-actions">
-                  <button id="data-confirm-restore" class="primary-button">
-                    确认恢复并重启</button
-                  ><button id="data-cancel-restore" class="secondary-button">
-                    取消恢复
+            <fieldset id="data-actions" class="data-groups">
+              <legend class="visually-hidden">书库与数据操作</legend>
+              <section class="settings-card" aria-labelledby="transfer-heading">
+                  <h2 id="transfer-heading">设备迁移</h2>
+                  <p class="setting-note">合并书籍和阅读记录，保留已有进度与排版。服务密钥不会迁移。</p>
+                  <p id="transfer-preview" class="setting-note" role="status"></p><details hidden><summary>跳过的书籍</summary><p id="transfer-skipped" class="setting-note"></p></details><div class="service-actions"><button id="transfer-export" class="secondary-button">导出迁移包</button><button id="transfer-import" class="secondary-button">导入迁移包…</button></div>
+                  <input type="file" id="transfer-file" accept=".pbtransfer" hidden />
+              </section>
+              <section class="settings-card" aria-labelledby="backup-heading">
+                  <h2 id="backup-heading">备份与恢复</h2>
+                  <p class="setting-note">完整备份不含服务凭据。</p>
+                  <label class="setting-row">本地自动备份<select id="backup-frequency"><option value="off">关闭</option><option value="daily">每天</option><option value="weekly">每周</option></select></label>
+                  <p class="setting-note">自动备份保留最近 3 份。</p><p id="backup-last" class="setting-note" role="status"></p>
+                  <div class="service-actions">
+                    <button id="data-backup" class="primary-button">
+                      保存完整备份</button
+                    ><button id="data-restore" class="secondary-button">
+                      选择备份恢复…</button
+                    ><button id="data-reveal" class="secondary-button" hidden>
+                      查看数据文件夹
+                    </button>
+                  </div>
+                  <input
+                    type="file"
+                    id="data-restore-file"
+                    accept=".pbbackup"
+                    hidden
+                  />
+                  <div id="data-restore-review" class="data-restore-review" hidden>
+                    <h3>恢复前确认</h3>
+                    <p id="data-restore-summary"></p>
+                    <div class="service-actions">
+                      <button id="data-confirm-restore" class="primary-button">
+                        确认恢复并重启</button
+                      ><button id="data-cancel-restore" class="secondary-button">
+                        取消恢复
+                      </button>
+                    </div>
+                  </div>
+                  <p id="data-last-restore" class="setting-note"></p>
+                  <button id="data-previous" class="secondary-button" hidden>
+                    找回恢复前的书库…
                   </button>
-                </div>
-              </div>
-              <p id="data-last-restore" class="setting-note"></p>
-              <button id="data-previous" class="secondary-button" hidden>
-                找回恢复前的书库…
-              </button>
-              <hr />
-              <h2>清理缓存</h2>
-              <p id="data-cache-details" class="setting-note"></p>
-              <div class="service-actions">
-                <button id="data-clear-cache" class="secondary-button">
-                  准备清理缓存</button
-                ><button id="data-restart" class="primary-button" hidden>
-                  立即重启并清理
-                </button>
-              </div>
+              </section>
+              <section class="settings-card" aria-labelledby="cache-heading">
+                  <h2 id="cache-heading">清理缓存</h2>
+                  <p id="data-cache-details" class="setting-note"></p>
+                  <div class="service-actions">
+                    <button id="data-clear-cache" class="secondary-button">
+                      准备清理缓存</button
+                    ><button id="data-restart" class="primary-button" hidden>
+                      立即重启并清理
+                    </button>
+                  </div>
+              </section>
             </fieldset>
             <p id="data-status" class="setting-note" role="status"></p>
           </section>
@@ -306,7 +324,7 @@
             aria-label="返回书库"
             title="返回书库"
           >
-            <i data-icon="library"></i></button
+            <img src="/assets/favicon.svg" width="26" height="26" alt=""></button
           ><span class="bar-divider"></span
           ><button
             id="reader-back"
@@ -320,6 +338,7 @@
             <strong id="book-title"></strong>
           </div>
         </div>
+        <div class="reader-sky" aria-hidden="true"></div>
         <div class="reader-actions">
           <div id="reader-pinned-tools" class="reader-pinned-tools"></div>
           <button id="reading-records" aria-label="页边" aria-controls="reading-margins" aria-expanded="false"><i data-icon="history"></i><span>页边</span></button>
@@ -428,6 +447,7 @@
         <i data-icon="focus" aria-hidden="true"></i>退出专注
       </button>
       <div class="reader-stage">
+        <div class="reader-shores" aria-hidden="true"></div>
         <div
           id="reading-viewport"
           class="reading-viewport"
@@ -474,6 +494,8 @@
           ><button
             id="page-label"
             aria-label="跳转页码"
+            aria-haspopup="dialog"
+            aria-controls="page-dialog"
             title="跳转页码"
           ></button
           ><button id="next-button" class="icon-button" aria-label="下一屏">
@@ -517,6 +539,7 @@
         >
         <div id="toc-list" class="toc-list"></div>
         <div id="bookmarks-list" class="bookmarks-list" hidden></div>
+        <div class="toc-landscape" aria-hidden="true"></div>
         <div id="toc-source" class="toc-source" role="status"></div>
         <button id="toc-edit" class="toc-edit" hidden>调整章节…</button>
       </dialog>
@@ -876,7 +899,7 @@
       </div>
     </aside>
 
-    <dialog id="import-dialog" class="modal-shell import-dialog" aria-labelledby="import-heading">
+    <dialog id="import-dialog" class="modal-shell import-dialog dialog-drawer" aria-labelledby="import-heading">
       <form method="dialog" class="dialog-heading">
         <div>
           <h2 id="import-heading">导入书籍</h2>
@@ -887,7 +910,7 @@
       </form>
       <div class="dialog-body import-body">
         <label class="drop-zone" id="drop-zone"
-          ><input id="file-input" type="file" multiple hidden /><span
+          ><input id="file-input" type="file" multiple aria-label="选择书籍文件" /><span
             class="drop-icon"
             ><i data-icon="import"></i></span
           ><strong>选择文件，或拖到这里</strong
@@ -904,7 +927,7 @@
         </div>
       </div>
     </dialog>
-    <dialog id="jobs-dialog" class="modal-shell jobs-dialog" aria-labelledby="jobs-title">
+    <dialog id="jobs-dialog" class="modal-shell jobs-dialog dialog-drawer" aria-labelledby="jobs-title">
       <form method="dialog" class="dialog-heading">
         <div>
           <h2 id="jobs-title">导入与处理</h2>
@@ -926,7 +949,7 @@
         </button>
       </div>
     </dialog>
-    <dialog id="book-dialog" class="modal-shell book-dialog" aria-labelledby="book-heading">
+    <dialog id="book-dialog" class="modal-shell book-dialog dialog-drawer" aria-labelledby="book-heading">
       <form method="dialog" class="dialog-heading">
         <div class="dialog-title">
           <h2 id="book-heading">书籍设置</h2>
@@ -974,7 +997,7 @@
     </dialog>
     <dialog
       id="removed-books-dialog"
-      class="modal-shell book-dialog"
+      class="modal-shell book-dialog dialog-drawer"
       aria-labelledby="removed-books-heading"
     >
       <form method="dialog" class="dialog-heading">
@@ -988,7 +1011,7 @@
     </dialog>
     <dialog
       id="chapters-dialog"
-      class="modal-shell chapters-dialog"
+      class="modal-shell chapters-dialog dialog-drawer"
       aria-labelledby="chapters-heading"
     >
       <form method="dialog" class="dialog-heading">
@@ -1092,7 +1115,7 @@
         </div>
       </form>
     </dialog>
-    <dialog id="cloud-dialog" class="modal-shell book-dialog cloud-dialog" aria-labelledby="cloud-heading">
+    <dialog id="cloud-dialog" class="modal-shell book-dialog cloud-dialog dialog-drawer" aria-labelledby="cloud-heading">
       <form method="dialog" class="dialog-heading">
         <h2 id="cloud-heading">文档处理</h2>
         <button class="icon-button" aria-label="关闭文档处理">
@@ -1199,7 +1222,7 @@
         </section>
       </div>
     </dialog>
-    <dialog id="page-dialog" class="modal-shell book-dialog" aria-labelledby="page-jump-heading">
+    <dialog id="page-dialog" popover aria-labelledby="page-jump-heading">
       <form id="page-jump-form" class="modal-form">
         <div class="dialog-heading">
           <h2 id="page-jump-heading">跳到这里</h2>

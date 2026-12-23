@@ -7,6 +7,8 @@ export const escapeHTML = (value) =>
       ],
   );
 const paths = {
+  sun: "M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.4 1.4M17.6 17.6 19 19M5 19l1.4-1.4M17.6 6.4 19 5",
+  moon: "M20.7 14A9 9 0 0 1 10 3.3 9 9 0 1 0 20.7 14Z",
   edit: "M16 3l5 5M3 21l5-1L21 7l-5-5L3 15z",
   refresh: "M20 8a8 8 0 1 0 1 7M20 3v5h-5",
   down: "M6 9l6 6 6-6",
@@ -15,7 +17,11 @@ const paths = {
   swap: "M3 7h16l-4-4M21 17H5l4 4",
   check: "M5 12l4 4L19 6",
   warning: "M12 3L2 21h20zM12 9v5M12 18h.1",
-  library: "M4 4h6v16H4zM14 4h6v16h-6zM4 8h6M14 8h6",
+  library: "M3 4v16M7 4v16M11 6v14M15 5l5 15M3 8h4M3 17h4M16 9l3-1",
+  compass: "M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0ZM16.5 7.5 14 14l-6.5 2.5L10 10Z",
+  grid: "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z",
+  list: "M3 5h3M10 5h11M3 12h3M10 12h11M3 19h3M10 19h11",
+  arrow: "M4 12h16M14 6l6 6-6 6",
   folder: "M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z",
   shelf: "M4 4v16h16V4M4 13h16M8 5v8M12 7v6M16 5v8",
   import: "M12 3v12M7 10l5 5 5-5M4 16v5h16v-5",

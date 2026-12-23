@@ -252,12 +252,12 @@ private struct ExcerptDetail: View {
                         if let translation = item.translation, !translation.isEmpty { MarkdownView(text: translation, images: images) }
                         if let explanation = item.translationDetails?.explanation, !explanation.isEmpty { MarkdownView(text: explanation) }
                         if let answer = item.answer, !answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { MarkdownView(text: answer, images: images) }
-                        Button("返回原文") { dismiss(); openSource() }.buttonStyle(.borderedProminent)
+                        Button("返回原文") { dismiss(); openSource() }.buttonStyle(ReaderActionStyle(prominent: true))
                         if editable {
                             if editing {
                                 TextField("笔记", text: $item.note, axis: .vertical).lineLimit(3...8).readerFormControl()
                                     .accessibilityIdentifier("excerpt.note").textFieldStyle(.roundedBorder).focused($noteFocused)
-                                Button("保存笔记") { Task { if await save(item) { dismiss() } } }.buttonStyle(.bordered)
+                                Button("保存笔记") { Task { if await save(item) { dismiss() } } }.buttonStyle(ReaderActionStyle())
                             } else {
                                 if !item.note.isEmpty { Text(item.note).padding(10).background(MobilePalette.note.opacity(0.1), in: RoundedRectangle(cornerRadius: 8)) }
                                 Button(item.note.isEmpty ? "记一句" : "编辑笔记") { editing = true; noteFocused = true }

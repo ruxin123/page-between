@@ -1,10 +1,20 @@
 import { escapeHTML as esc, icon } from "./shared.mjs";
 
+// Keep each folder’s landscape stable through renames and reordering.
+function landscape(id) {
+  const coast = Array.from(String(id)).reduce((sum, c) => sum + c.codePointAt(0), 0) % 4;
+  return `<svg class="folder-landscape" data-coast="${coast}" viewBox="0 0 24 24" aria-hidden="true">
+    <path fill="var(--hill)" d="M1 6Q1 3 4 3H9L12 6H20Q23 6 23 9V18H1Z"/>
+    <path fill="var(--mist)" d="M1 7H21Q23 7 23 9V18Q23 21 20 21H4Q1 21 1 18Z"/>
+    <circle cx="16.5" cy="11.5" r="2.7" fill="#fff4d6"/>
+    <path fill="var(--hill)" d="M1 16L7 11L14 17L19 14L23 17V18Q23 21 20 21H4Q1 21 1 18Z"/>
+  </svg>`;
+}
+
 export function inFolder(books, folders, selected) {
   if (!selected) return books;
-  const assigned = new Set(folders.flatMap(folder => folder.books));
   const members = new Set(folders.find(folder => folder.id === selected)?.books || []);
-  return books.filter(book => selected === "unfiled" ? !assigned.has(book.id) : members.has(book.id));
+  return books.filter(book => members.has(book.id));
 }
 
 export function createFolders({ post, changed, toast }) {
@@ -202,12 +212,12 @@ export function createFolders({ post, changed, toast }) {
     reset() { selected = ""; },
     render(value, books) {
       folders = value;
-      if (selected && selected !== "unfiled" && !folders.some(folder => folder.id === selected)) selected = "";
+      if (selected && !folders.some(folder => folder.id === selected)) selected = "";
       if (editing) return;
       const active = new Set(books.map(book => book.id));
-      const next = `<button type="button" data-folder="">全部书籍</button><button type="button" data-folder="unfiled">未分类</button>
+      const next = `<button type="button" data-folder="">${icon("shelf")}全部书籍</button>
         ${folders.map(folder => `<div class="folder-row">
-          <button type="button" data-folder="${esc(folder.id)}">${icon("folder")}<strong title="${esc(folder.name)}">${esc(folder.name)}</strong><span class="folder-count">${folder.books.filter(id => active.has(id)).length}</span></button>
+          <button type="button" data-folder="${esc(folder.id)}">${landscape(folder.id)}<strong title="${esc(folder.name)}">${esc(folder.name)}</strong><span class="folder-count">${folder.books.filter(id => active.has(id)).length}</span></button>
           <button type="button" class="folder-more icon-button" data-folder-menu="${esc(folder.id)}" aria-label="${esc(folder.name)}的文件夹操作" aria-controls="folder-menu" aria-expanded="false" tabindex="0">${icon("more")}</button>
         </div>`).join("")}
         <div class="folder-new"><button type="button" data-folder-action="new">${icon("plus")}新建文件夹</button></div>`;
@@ -219,7 +229,7 @@ export function createFolders({ post, changed, toast }) {
         button.setAttribute("aria-pressed", String(button.dataset.folder === selected));
       }
     },
-    options(book) { const member = folders.find(folder => folder.books.includes(book.id))?.id || ""; return `<label class="dialog-field">文件夹<select id="book-folder"><option value="">未分类</option>${folders.map(folder => `<option value="${esc(folder.id)}" ${member === folder.id ? "selected" : ""}>${esc(folder.name)}</option>`).join("")}</select></label>`; },
+    options(book) { const member = folders.find(folder => folder.books.includes(book.id))?.id || ""; return `<label class="dialog-field">文件夹<select id="book-folder"><option value="">不放入文件夹</option>${folders.map(folder => `<option value="${esc(folder.id)}" ${member === folder.id ? "selected" : ""}>${esc(folder.name)}</option>`).join("")}</select></label>`; },
     async assign(book, id) { const current = folders.find(folder => folder.books.includes(book.id))?.id || ""; if (current !== id) await post("/api/folders", {operation: "assign", book: book.id, id}); },
   };
 }

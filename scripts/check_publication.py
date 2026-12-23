@@ -47,7 +47,7 @@ def findings(name, content, denied=()):
     if (
         name.startswith("assets/")
         and not name.startswith(("assets/fonts/", "assets/vendor/"))
-        and name != "assets/favicon.svg"
+        and name not in {"assets/favicon.svg", "assets/paper-boat.png"}
     ):
         issues.append("unapproved asset")
     if path.suffix.lower() in {
@@ -56,7 +56,9 @@ def findings(name, content, denied=()):
         ".jpeg",
         ".gif",
         ".webp",
-    } and not name.startswith("docs/screenshots/") and name != "ios/PageBetween/Assets.xcassets/AppIcon.appiconset/AppIcon.png":
+    } and not name.startswith("docs/screenshots/") and name not in {
+        "ios/PageBetween/Assets.xcassets/AppIcon.appiconset/AppIcon.png", "assets/paper-boat.png",
+    }:
         issues.append("screenshot outside the reviewed gallery")
     if name.startswith(("assets/fonts/", "assets/vendor/")):
         return issues

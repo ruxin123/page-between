@@ -81,7 +81,7 @@ final class ReadingFlowTests: XCTestCase {
     @MainActor func testImmersiveSwipeAppearanceAndChapterSearch() throws {
         let app = XCUIApplication()
         app.launchEnvironment["PAGE_BETWEEN_UI_TEST"] = "1"
-        app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN", "-reading.fontScale", "100", "-reading.textScroll", "NO"]
+        app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN", "-reading.fontScale", "100", "-reading.textScroll", "NO", "-reading.theme", "night"]
         app.launch()
         let book = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Mobile reading sample")).firstMatch
         XCTAssertTrue(book.waitForExistence(timeout: 30)); openBook(book, in: app)

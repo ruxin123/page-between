@@ -8,6 +8,7 @@ import {
   sliceText,
 } from "/core.mjs";
 import { escapeHTML, icon, installDropdowns, focusDropdown } from "/ui/shared.mjs";
+import { mountLake, scene } from "/ui/lake.mjs";
 import { createLibraryView, filterBooks, resumableBook } from "/ui/library.mjs";
 import { typographyPresets, selectedTypography, readingPreferences } from "/ui/reading-preferences.mjs";
 import { createFolders, inFolder } from "/ui/folders.mjs";
@@ -53,6 +54,7 @@ import { createComparison, transientStatePatch } from "/ui/comparison.mjs";
 
 pdfjs.GlobalWorkerOptions.workerSrc = "/assets/vendor/pdf.worker.mjs";
 const $ = (id) => document.getElementById(id);
+mountLake(document);
 installDropdowns(document.body);
 document
   .querySelectorAll("[data-icon]")
@@ -86,6 +88,7 @@ const defaults = {
   paragraphSpace: 1.15,
   headingSpace: 2,
   tocOpen: true,
+  readerArt: true,
   pinnedTool1: "auto",
   pinnedTool2: "none",
   palmScale: 1,
@@ -455,6 +458,7 @@ function renderLibrary() {
     filter: shelfFilter,
     query: $("library-search").value,
     last: visibleBooks.some(book => book.id === last?.id) ? last : null,
+    positions,
     progress: progressFor,
     detail: (book) => chapterTitle(book, positions[book.id]?.index || 1),
   });
@@ -490,7 +494,7 @@ function renderJobs() {
           `<article class="job-row"><span class="job-label ${escapeHTML(job.status)}">${job.status === "running" ? "处理中" : job.status === "error" ? "待处理" : job.status === "paused" ? "已暂停" : "可阅读"}</span><div class="job-copy"><strong>${escapeHTML(job.title)}</strong>${job.status === "ready" || !job.phase ? "" : `<p>${escapeHTML(job.phase)}</p>`}</div><div class="job-actions">${job.kind === "mineru" && job.status === "running" ? `<button class="secondary-button" data-pause-job="${escapeHTML(job.book)}">暂停</button>` : job.kind === "mineru" && ["paused", "error"].includes(job.status) ? `<button class="secondary-button" data-cloud="${escapeHTML(job.book)}" data-pages="${escapeHTML(formatPages(job.pages))}">继续任务</button>` : job.status === "error" && job.kind !== "selection" ? `<button class="secondary-button" data-retry="${escapeHTML(job.book)}">重新解析</button><button class="secondary-button" data-options="${escapeHTML(job.book)}">书籍设置</button>` : ""}${books.find((book) => book.id === job.book)?.type === "pdf" ? `<button class="secondary-button" data-process="${escapeHTML(job.book)}">文档处理</button>` : ""}<button class="secondary-button" data-read="${escapeHTML(job.book)}">阅读</button></div></article>`,
       )
       .join("") ||
-    '<div class="empty-state">暂无处理任务</div>';
+    `<div class="empty-state still-water">${scene("anchorage")}暂无处理任务</div>`;
 }
 function openJobs() {
   renderJobs();
@@ -504,7 +508,7 @@ function settingsMarkup(global) {
     ["paper", "清纸", "#fffefa"],
     ["sage", "雾松", "#e4eddc"],
     ["blue", "暮蓝", "#e4ecf6"],
-    ["night", "夜墨", "#1c2c20"],
+    ["night", "夜墨", "var(--night-paper)"],
   ];
   const select = (label, key, options) =>
     `<label class="setting-row">${label}<select data-pref="${key}">${options.map(([value, title]) => `<option value="${value}" ${prefs[key] === value ? "selected" : ""}>${title}</option>`).join("")}</select></label>`;
@@ -533,9 +537,11 @@ function settingsMarkup(global) {
           ["scroll", "连续滚动"],
         ])
       : ""
-  }</section><section class="settings-section"><h2>阅读主题</h2><div class="theme-choices">${themes.map(([theme, title, color]) => `<button data-theme="${theme}" aria-pressed="${prefs.theme === theme}"><span class="theme-circle" style="background:${color}"></span>${title}</button>`).join("")}</div></section>${
+  }</section><section class="settings-section"><h2>阅读主题</h2><div class="theme-choices">${themes.map(([theme, title, color]) => `<button data-theme="${theme}" aria-pressed="${prefs.theme === theme}"><span class="theme-scene" style="--sheet:${color}">${scene(theme)}</span>${title}</button>`).join("")}</div>
+    ${palm || reference ? "" : `<label class="setting-check art-option">阅读装饰<input data-pref="readerArt" type="checkbox" class="ui-switch" role="switch" ${prefs.readerArt ? "checked" : ""}></label>`}
+  </section>${
     pdf
-      ? `<section class="settings-section"><h2>原书版面</h2>${range("页面缩放", "pdfZoom", 25, 400, 5, `${Math.round(currentZoom())}%`, currentZoom())}<button class="secondary-button" data-fit style="margin-top:16px">适合页面宽度</button><label class="setting-check">柔化页面<input data-pref="pdfTint" type="checkbox" ${prefs.pdfTint ? "checked" : ""}></label><label class="setting-check">黑白页面反色<input data-pref="pdfInvert" type="checkbox" ${prefs.pdfInvert ? "checked" : ""}></label></section>`
+      ? `<section class="settings-section"><h2>原书版面</h2>${range("页面缩放", "pdfZoom", 25, 400, 5, `${Math.round(currentZoom())}%`, currentZoom())}<button class="secondary-button" data-fit style="margin-top:16px">适合页面宽度</button><label class="setting-check">柔化页面<input data-pref="pdfTint" type="checkbox" class="ui-switch" role="switch" ${prefs.pdfTint ? "checked" : ""}></label><label class="setting-check">黑白页面反色<input data-pref="pdfInvert" type="checkbox" class="ui-switch" role="switch" ${prefs.pdfInvert ? "checked" : ""}></label></section>`
       : `<section class="settings-section"><h2>排版</h2><div class="density-choices">${Object.entries(typographyPresets).map(([id, preset]) => `<button class="secondary-button" data-typography="${id}" aria-pressed="${selectedTypography(prefs) === id}">${preset.title}</button>`).join("")}</div>${select(
           "中文字体",
           "zhFont",
@@ -579,8 +585,19 @@ function actualSize() {
         prefs.palmScale
     : prefs.fontSize;
 }
+let daytimeTheme = "paper";
+$("night-switch").addEventListener("click", () => {
+  changePreference("theme", prefs.theme === "night" ? daytimeTheme : "night");
+});
 function applyPreferences() {
   document.body.dataset.theme = prefs.theme;
+  $("reader").classList.toggle("without-art", !prefs.readerArt);
+  const night = prefs.theme === "night";
+  if (!night) daytimeTheme = prefs.theme;
+  const toggle = $("night-switch");
+  toggle.title = night ? "切换到日间主题" : "切换到夜间主题";
+  toggle.setAttribute("aria-label", toggle.title);
+  toggle.innerHTML = icon(night ? "sun" : "moon");
   const style = document.documentElement.style;
   style.setProperty(
     "--zh-font",
@@ -785,6 +802,13 @@ async function changePreference(key, value) {
   if (typeof key === "object") key = "typography";
   if (key === "pdfZoom") changes.pdfZoomMode = "custom";
   lastInput = Date.now();
+  if (key === "readerArt") {
+    // A chrome-only change should never rebuild columns or move the anchor.
+    prefs.readerArt = value;
+    $("reader").classList.toggle("without-art", !value);
+    await persistReadingPreferences(changes).catch(error => toast(error.message));
+    return;
+  }
   if (key === "palmKeys") {
     if (!["arrows", "letters", "off"].includes(value)) return;
     try {
@@ -964,6 +988,9 @@ function currentProgress() {
       : view.scrollHeight <= view.clientHeight + 1
         ? 0
         : view.scrollTop / (view.scrollHeight - view.clientHeight);
+  if (current.sourcePending) {
+    return (location.index - 1 + clamp(fraction, 0, 1)) / current.sourcePending;
+  }
   return current.type === "pdf"
     ? (location.index -
         1 +
@@ -985,6 +1012,7 @@ function updateProgress(scrollAnchor) {
   const active = activeTocItem(),
     title = active?.title || chapterTitle();
   updateTocActive(active);
+  $("position-label").dataset.progress = Math.round(progress * 100) + "%";
   $("progress-fill").style.width = `${progress * 100}%`;
   $("page-label").textContent = pagination
     ? `${pagination.page + 1} / ${pagination.count} 页`
@@ -1109,7 +1137,7 @@ function renderBookmarks() {
         (mark) =>
           `<div class="bookmark-row"><button class="bookmark-open" data-mark="${escapeHTML(mark.id)}">${escapeHTML(mark.label)}<small>${escapeHTML(mark.detail)}</small></button><button class="icon-button" data-remove-mark="${escapeHTML(mark.id)}" aria-label="删除书签">${icon("close")}</button></div>`,
       )
-      .join("") || '<div class="empty-state">暂无书签</div>';
+      .join("") || `<div class="empty-state still-water">${scene("slip")}暂无书签</div>`;
   }
   const position = makePosition();
   $("bookmark-button").setAttribute(
@@ -3292,6 +3320,7 @@ function showRoute(sourcePosition) {
         ? requested[0]
         : "library";
   if (route === "reader" && next !== "reader") {
+    closePageDialog();
     setTocOpen(false, false);
     comparison?.close(false);
     margins.close(false, false);
@@ -3375,6 +3404,7 @@ let importBusy = false,
   importComplete = false,
   importedBooks = [];
 function updateImportControls() {
+  $("import-dialog").toggleAttribute("data-batch", importFiles.length > 1);
   $("import-library").hidden = !importedBooks.length || importBusy;
   $("import-submit").disabled =
     importBusy || (!importComplete && !importFiles.length);
@@ -3631,6 +3661,8 @@ let formatInfo = [];
 async function refreshLibrary() {
   const data = await api("/api/library");
   const previous = current;
+  const previousToc = previous?.toc;
+  const growing = !!previous?.sourcePending;
   books = data.books;
   folders = data.folders || [];
   jobs = data.jobs;
@@ -3646,7 +3678,11 @@ async function refreshLibrary() {
         replacement.chapters = previous.chapters;
         replacement.loaded = true;
       }
-      current = replacement;
+      if (growing) {
+        // Preserve an in-flight page turn and the loaded EPUB frame.
+        Object.assign(previous, replacement);
+        books[books.indexOf(replacement)] = previous;
+      } else current = replacement;
     } else {
       leavePdfPreparation();
       clearSelection();
@@ -3664,17 +3700,20 @@ async function refreshLibrary() {
     route === "reader" &&
     current &&
     (previous?.id !== current.id ||
-      JSON.stringify(previous?.toc || []) !==
+      JSON.stringify(previousToc || []) !==
         JSON.stringify(current.toc || []) ||
       ["tocSource", "pageOffset", "processing"].some(
         (key) => previous?.[key] !== current[key],
       ))
-  )
+  ) {
     renderToc();
+    if (growing && readerReady) updateProgress();
+  }
   return data;
 }
 function validatePreferences(input) {
   const output = { ...defaults, ...input };
+  if (typeof output.readerArt !== "boolean") output.readerArt = defaults.readerArt;
   for (const key of ["textMode", "palmMode", "pdfMode"])
     if (!["pages", "scroll"].includes(output[key])) output[key] = defaults[key];
   if (!["arrows", "letters", "off"].includes(output.palmKeys))
@@ -3708,6 +3747,7 @@ function handleKeydown(event) {
   revealReaderTools();
   lastInput = Date.now();
   if (event.isComposing || (route === "reader" && $("reader").inert)) return;
+  if (event.target.closest?.("#page-dialog")) return;
   const editing =
     event.target.matches?.("input,textarea,select") ||
     event.target.isContentEditable;
@@ -3901,7 +3941,7 @@ document.addEventListener("click", async (event) => {
     bookSearch.open(reference.dataset.bookReference);
     return;
   }
-  const retry = event.target.closest("[data-retry]");
+  const retry = event.target.closest(".job-row [data-retry]");
   if (retry) {
     retry.disabled = true;
     try {
@@ -4209,15 +4249,25 @@ function openPageDialog() {
     : location.index;
   $("page-jump-total").textContent =
     `共 ${total} ${current.type === "pdf" || pagination ? "页" : "章"}`;
-  $("page-dialog").showModal();
+  const dialog = $("page-dialog");
+  if (typeof dialog.showPopover === "function") dialog.showPopover();
+  else dialog.showModal();
   $("page-jump-input").select();
 }
-$("page-label").onclick = openPageDialog;
-$("page-jump-close").onclick = () => $("page-dialog").close();
+function closePageDialog() {
+  const dialog = $("page-dialog");
+  if (typeof dialog.hidePopover === "function" && dialog.matches(":popover-open")) dialog.hidePopover();
+  if (dialog.open) dialog.close();
+}
+$("page-label").onclick = () => {
+  $("page-label").focus({ preventScroll: true });
+  openPageDialog();
+};
+$("page-jump-close").onclick = closePageDialog;
 $("page-jump-form").onsubmit = (event) => {
   event.preventDefault();
   const page = Number($("page-jump-input").value);
-  $("page-dialog").close();
+  closePageDialog();
   if (pagination) {
     history.push(snapshot());
     retainedAnchor = null;

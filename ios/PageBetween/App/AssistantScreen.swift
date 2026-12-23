@@ -41,7 +41,7 @@ struct AssistantScreen: View {
                         if hasImages { Toggle("附带原图", isOn: $sendImage).disabled(services.ai.supportsImages != true) }
                         TextField("想问什么？", text: $question, axis: .vertical).focused($questionFocused).accessibilityIdentifier("assistant.question").lineLimit(2...6).readerFormControl(focused: questionFocused)
                     }
-                    HStack { Button(selection.translate ? "重新翻译" : "发送提问") { run() }.buttonStyle(.borderedProminent).disabled(busy || !selection.translate && question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty); if busy { ProgressView(); Button("停止") { request?.cancel() } }; Spacer(); if !answer.isEmpty || !turns.isEmpty { Button("复制结果", systemImage: "doc.on.doc") { UIPasteboard.general.string = selection.translate ? answer : turns.last(where: { $0.role == "assistant" })?.content }.labelStyle(.iconOnly) } }
+                    HStack { Button(selection.translate ? "重新翻译" : "发送提问") { run() }.buttonStyle(ReaderActionStyle(prominent: true)).disabled(busy || !selection.translate && question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty); if busy { ProgressView(); Button("停止") { request?.cancel() } }; Spacer(); if !answer.isEmpty || !turns.isEmpty { Button("复制结果", systemImage: "doc.on.doc") { UIPasteboard.general.string = selection.translate ? answer : turns.last(where: { $0.role == "assistant" })?.content }.labelStyle(.iconOnly) } }
                     if let error { Text(error).font(.callout).foregroundStyle(.secondary) }
                     if formulaReview { Label("部分公式请对照原文", systemImage: "info.circle").font(.caption).foregroundStyle(.secondary) }
                     if !answer.isEmpty { MarkdownView(text: answer, images: sourceImages) }

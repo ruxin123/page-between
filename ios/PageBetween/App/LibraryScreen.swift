@@ -2,25 +2,29 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 enum MobilePalette {
-    static let paper = Color(UIColor { trait in trait.userInterfaceStyle == .dark ? UIColor(red: 0.078, green: 0.118, blue: 0.098, alpha: 1) : UIColor(red: 1, green: 0.988, blue: 0.961, alpha: 1) })
-    static let ink = Color(red: 0.145, green: 0.157, blue: 0.141)
-    static let accent = Color(UIColor { trait in
-        trait.userInterfaceStyle == .dark
-            ? UIColor(red: 0.66, green: 0.78, blue: 0.67, alpha: 1)
-            : UIColor(red: 0.24, green: 0.36, blue: 0.29, alpha: 1)
-    })
-    static let canvas = Color(UIColor { trait in
-        trait.userInterfaceStyle == .dark
-            ? UIColor(red: 0.055, green: 0.082, blue: 0.071, alpha: 1)
-            : UIColor(red: 0.965, green: 0.961, blue: 0.941, alpha: 1)
-    })
-    static let field = Color(UIColor { trait in
-        trait.userInterfaceStyle == .dark
-            ? UIColor(red: 0.12, green: 0.17, blue: 0.14, alpha: 1)
-            : UIColor(red: 0.941, green: 0.937, blue: 0.918, alpha: 1)
-    })
-    static let controlRadius: CGFloat = 8
+    static let brand = 0x2354A7
+    static let nightPaper = 0x1C1E1C
+    static let nightInk = 0xC8C6BE
+    static let paper = adaptive(light: 0xFFFCF5, dark: nightPaper)
+    static let ink = adaptive(light: 0x182A48, dark: nightInk)
+    static let accent = adaptive(light: brand, dark: 0xA4C5FF)
+    static let canvas = adaptive(light: 0xF1F5FC, dark: 0x191E27)
+    static let field = adaptive(light: 0xEFF3FA, dark: 0x303F59)
+    static let surface = adaptive(light: 0xFFFFFF, dark: 0x242D3B)
+    static let lake = adaptive(light: 0xE5EEFB, dark: 0x1B2C44)
+    static let controlRadius: CGFloat = 10
+    static let rowHeight: CGFloat = 44
     static let note = Color(red: 0.67, green: 0.52, blue: 0.37)
+
+    static func uiColor(_ rgb: Int) -> UIColor {
+        UIColor(red: CGFloat((rgb >> 16) & 255) / 255,
+                green: CGFloat((rgb >> 8) & 255) / 255,
+                blue: CGFloat(rgb & 255) / 255, alpha: 1)
+    }
+
+    private static func adaptive(light: Int, dark: Int) -> Color {
+        Color(UIColor { trait in uiColor(trait.userInterfaceStyle == .dark ? dark : light) })
+    }
 }
 
 extension View {
@@ -28,15 +32,35 @@ extension View {
         scrollContentBackground(.hidden)
             .background(MobilePalette.canvas.ignoresSafeArea())
             .tint(MobilePalette.accent)
+            .toggleStyle(.switch)
+            .environment(\.defaultMinListRowHeight, 48)
     }
 
     func readerFormControl(focused: Bool = false) -> some View {
         let shape = RoundedRectangle(cornerRadius: MobilePalette.controlRadius)
-        return padding(.horizontal, 12)
+        return textFieldStyle(.plain)
+            .padding(.horizontal, 12)
             .padding(.vertical, 5)
-            .frame(minHeight: 44)
-            .background(MobilePalette.field, in: shape)
+            .frame(minHeight: MobilePalette.rowHeight)
+            .background(focused ? MobilePalette.surface : MobilePalette.field, in: shape)
             .overlay(shape.strokeBorder(focused ? MobilePalette.accent : Color.primary.opacity(0.14)))
+    }
+}
+
+struct ReaderActionStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+    var prominent = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        let shape = RoundedRectangle(cornerRadius: MobilePalette.controlRadius)
+        configuration.label
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(prominent ? MobilePalette.paper : MobilePalette.ink)
+            .padding(.horizontal, 14)
+            .frame(minHeight: MobilePalette.rowHeight)
+            .background(prominent ? MobilePalette.accent : MobilePalette.surface, in: shape)
+            .overlay(shape.strokeBorder(Color.primary.opacity(prominent ? 0 : 0.14)))
+            .opacity(enabled ? (configuration.isPressed ? 0.72 : 1) : 0.45)
     }
 }
 
@@ -66,7 +90,7 @@ struct ReaderFormPicker<Value: Hashable>: View {
                     Image(systemName: "chevron.down").font(.caption).foregroundStyle(.secondary)
                 }
                 .font(.subheadline)
-                .foregroundStyle(.primary)
+                .foregroundStyle(MobilePalette.ink)
                 .readerFormControl()
             }
             .menuIndicator(.hidden)
@@ -99,20 +123,22 @@ struct LibraryScreen: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
-                    if !removed, let recent = books.first(where: { $0.progress > 0 }) {
-                        Button { selected = recent } label: {
-                            HStack(spacing: 16) {
-                                Image(systemName: "book.pages").font(.system(size: 32)).frame(width: 56)
-                                VStack(alignment: .leading, spacing: 8) { Text("继续阅读").font(.caption); Text(recent.title).font(.headline).lineLimit(2); Text(recent.chapter).font(.caption).lineLimit(1) }
-                                Spacer(); Image(systemName: "arrow.right")
-                            }.padding(20).background(MobilePalette.accent.opacity(0.09), in: RoundedRectangle(cornerRadius: 18))
-                        }.buttonStyle(.plain)
+                    if !removed, search.isEmpty, let recent = books.first(where: { $0.progress > 0 }) {
+                        Button { selected = recent } label: { ReadingSpot(book: recent) }
+                            .buttonStyle(.plain)
                     }
-                    if !removed { HStack { Spacer(); Toggle("常读", isOn: $pinnedOnly).toggleStyle(.button).font(.caption) } }
+                    if !removed {
+                        HStack {
+                            Text("\(books.count) 本").font(.subheadline).foregroundStyle(.secondary)
+                            Spacer()
+                            Toggle(isOn: $pinnedOnly) { Label("常读", systemImage: pinnedOnly ? "star.fill" : "star") }
+                                .toggleStyle(.button).font(.subheadline)
+                        }
+                    }
                     if books.isEmpty {
                         VStack(spacing: 16) {
                             ContentUnavailableView(removed ? "暂无已删除书籍" : pinnedOnly ? "暂无常读书籍" : search.isEmpty ? "暂无书籍" : "未找到书籍", systemImage: "books.vertical")
-                            if search.isEmpty && !removed && !pinnedOnly { Button("导入书籍") { importing = true }.buttonStyle(.borderedProminent) }
+                            if search.isEmpty && !removed && !pinnedOnly { Button("导入书籍") { importing = true }.buttonStyle(ReaderActionStyle(prominent: true)) }
                         }.padding(.vertical, 32)
                     } else {
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 132), spacing: 20)], alignment: .leading, spacing: 28) {
@@ -120,8 +146,9 @@ struct LibraryScreen: View {
                                 Button { if removed { Task { await store.remove(book, deleted: false) } } else { selected = book } } label: {
                                     VStack(alignment: .leading, spacing: 10) {
                                         MobileBookCover(book: book, url: store.coverURL(book))
-                                        Text(book.title).font(.subheadline.weight(.medium)).lineLimit(2)
-                                        HStack { Text(book.progress > 0 ? "\(Int(book.progress * 100))%" : book.format.uppercased()); Spacer(); if book.pinned { Image(systemName: "star.fill") } }.font(.caption).foregroundStyle(.secondary)
+                                        Text(book.title).font(.subheadline.weight(.semibold)).lineLimit(2)
+                                        if !book.author.isEmpty { Text(book.author).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+                                        HStack { Text(book.progress > 0 ? "\(Int(book.progress * 100))%" : book.format.uppercased()); Spacer(); if book.pinned { Image(systemName: "star.fill").foregroundStyle(.orange) } }.font(.caption).foregroundStyle(.secondary)
                                     }
                                 }.buttonStyle(.plain).contextMenu {
                                     if removed { Button("恢复", systemImage: "arrow.uturn.backward") { Task { await store.remove(book, deleted: false) } } }
@@ -136,7 +163,7 @@ struct LibraryScreen: View {
                     }
                 }.padding(24)
             }
-            .background(MobilePalette.paper)
+            .background(MobilePalette.surface)
             .navigationTitle(removed ? "最近删除" : "页间")
             .searchable(text: $search, prompt: "书名、作者")
             .toolbar { ToolbarItemGroup(placement: .topBarTrailing) {
@@ -147,7 +174,11 @@ struct LibraryScreen: View {
             .fileImporter(isPresented: $importing, allowedContentTypes: [UTType(filenameExtension: "epub")!, .pdf, .plainText, UTType(filenameExtension: "cbz") ?? .zip, UTType("local.pagebetween.fb2") ?? .xml], allowsMultipleSelection: true) { result in
                 switch result { case .success(let urls): store.reviewImport(urls); case .failure(let error): store.error = error.localizedDescription }
             }
-            .sheet(item: $store.importDraft) { draft in ImportScreen(draft: draft) { choices in Task { await store.importBooks(choices) } } }
+            .sheet(item: $store.importDraft) { draft in
+                ImportScreen(draft: draft) { choices in Task { await store.importBooks(choices) } }
+                    .presentationDetents(draft.items.count == 1 ? [.medium, .large] : [.large])
+                    .presentationDragIndicator(.visible)
+            }
             .fullScreenCover(item: $selected) { book in ReaderScreen(book: book, store: store) }
             .sheet(isPresented: $backup) { MobileBackupScreen(store: store) }
             .sheet(isPresented: $transfer) { TransferScreen(store: store, incoming: transferURL) }
@@ -162,6 +193,40 @@ struct LibraryScreen: View {
             .onChange(of: store.incomingTransfer) { if let url = store.incomingTransfer { if transfer { store.error = "请先关闭当前迁移窗口，再打开新的迁移包。"; store.incomingTransfer = nil; return }; transferURL = url; transfer = true; store.incomingTransfer = nil } }
             .onChange(of: phase) { if phase != .active { store.preparation.pauseAll() } else if selected == nil { Task { await MobileBackupArchive.automatic(store) } } }
         }.tint(MobilePalette.accent)
+    }
+}
+
+private struct ReadingSpot: View {
+    let book: MobileBook
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            Text(book.title).font(.system(.title2, design: .serif).weight(.bold)).lineLimit(2)
+            HStack {
+                Text(book.chapter).lineLimit(1)
+                Spacer()
+                Text(book.progress, format: .percent.precision(.fractionLength(0))).monospacedDigit()
+            }.font(.subheadline)
+            ProgressView(value: book.progress).tint(MobilePalette.accent)
+            Label("继续阅读", systemImage: "book.pages")
+                .font(.subheadline.bold())
+                .foregroundStyle(MobilePalette.paper)
+                .padding(.horizontal, 14).padding(.vertical, 10)
+                .background(MobilePalette.accent, in: RoundedRectangle(cornerRadius: 10))
+                .padding(.top, 6)
+        }
+        .foregroundStyle(MobilePalette.ink)
+        .padding(20).padding(.bottom, 76)
+        .background(alignment: .bottomTrailing) {
+            Image("paper-boat").resizable().scaledToFill()
+                .frame(height: 152, alignment: .trailing)
+                .opacity(scheme == .dark ? 0.5 : 1)
+                .mask(LinearGradient(colors: [.clear, .white, .white], startPoint: .top, endPoint: .bottom))
+                .accessibilityHidden(true)
+        }
+        .background(MobilePalette.lake)
+        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
     }
 }
 
@@ -188,6 +253,7 @@ private struct MobileBookCover: View {
         }
         .aspectRatio(0.72, contentMode: .fit)
         .clipShape(UnevenRoundedRectangle(topLeadingRadius: 3, bottomLeadingRadius: 3, bottomTrailingRadius: 10, topTrailingRadius: 10))
+        .shadow(color: .black.opacity(0.14), radius: 6, y: 4)
         .accessibilityHidden(true)
         .task(id: url) { image = await Task.detached(priority: .utility) { UIImage(contentsOfFile: url.path) }.value }
     }

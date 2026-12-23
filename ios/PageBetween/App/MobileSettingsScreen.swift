@@ -9,6 +9,7 @@ struct MobileSettingsScreen: View {
     @State private var error: String?
     @State private var models: [String: [String]] = [:]
     @State private var loadingModels: Set<String> = []
+    @FocusState private var focusedField: String?
     var body: some View {
         NavigationStack {
             Form {
@@ -16,17 +17,20 @@ struct MobileSettingsScreen: View {
                 Section("AI 答疑") {
                     profile($services.ai, key: $aiKey, service: "ai")
                     Toggle("支持图像输入", isOn: Binding(get: { services.ai.supportsImages == true }, set: { services.ai.supportsImages = $0 }))
-                    prompt($services.ai)
+                    prompt($services.ai, service: "ai")
                 }
                 Section("划词翻译") {
                     ReaderFormPicker("默认服务", selection: $services.provider, options: [("google", "Google"), ("ai", "AI")])
                     Toggle("单独配置翻译模型", isOn: $services.separateTranslation)
                     if services.separateTranslation { profile($services.translation, key: $translationKey, service: "translation") }
-                    if services.provider == "ai" { prompt($services.translation) }
+                    if services.provider == "ai" { prompt($services.translation, service: "translation") }
                 }
                 Section("MinerU") {
-                    TextField("解析服务地址", text: $services.mineru.baseURL).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled().readerFormControl()
-                    SecureField("MinerU Token", text: $mineruKey).textInputAutocapitalization(.never).autocorrectionDisabled().readerFormControl()
+                    TextField("解析服务地址", text: $services.mineru.baseURL).keyboardType(.URL)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                        .focused($focusedField, equals: "mineru.url").readerFormControl(focused: focusedField == "mineru.url")
+                    SecureField("MinerU Token", text: $mineruKey).textInputAutocapitalization(.never).autocorrectionDisabled()
+                        .focused($focusedField, equals: "mineru.key").readerFormControl(focused: focusedField == "mineru.key")
                     ReaderFormPicker("解析模型", selection: $services.mineru.model, options: [("vlm", "VLM"), ("pipeline", "Pipeline")])
                     ReaderFormPicker("文档语言", selection: $services.mineru.language, options: [("ch", "中文"), ("en", "英文"), ("auto", "自动")])
                 }
@@ -45,16 +49,21 @@ struct MobileSettingsScreen: View {
             } catch { self.error = error.localizedDescription }
         }
     }
-    private func prompt(_ value: Binding<ServiceProfile>) -> some View {
+    private func prompt(_ value: Binding<ServiceProfile>, service: String) -> some View {
         DisclosureGroup("自定义提示词") {
-            TextField("回答或翻译偏好", text: Binding(get: { value.wrappedValue.customPrompt ?? "" }, set: { value.wrappedValue.customPrompt = $0 }), axis: .vertical).lineLimit(3...8).readerFormControl()
+            TextField("回答或翻译偏好", text: Binding(get: { value.wrappedValue.customPrompt ?? "" }, set: { value.wrappedValue.customPrompt = $0 }), axis: .vertical)
+                .lineLimit(3...8).focused($focusedField, equals: service + ".prompt")
+                .readerFormControl(focused: focusedField == service + ".prompt")
         }
     }
     private func profile(_ value: Binding<ServiceProfile>, key: Binding<String>, service: String) -> some View {
         Group {
-            TextField("API 地址", text: value.baseURL).keyboardType(.URL).readerFormControl()
-            TextField("模型名称", text: value.model).readerFormControl()
-            SecureField("API Key", text: key).readerFormControl()
+            TextField("API 地址", text: value.baseURL).keyboardType(.URL)
+                .focused($focusedField, equals: service + ".url").readerFormControl(focused: focusedField == service + ".url")
+            TextField("模型名称", text: value.model)
+                .focused($focusedField, equals: service + ".model").readerFormControl(focused: focusedField == service + ".model")
+            SecureField("API Key", text: key)
+                .focused($focusedField, equals: service + ".key").readerFormControl(focused: focusedField == service + ".key")
             Button(loadingModels.contains(service) ? "读取中…" : "读取模型") {
                 loadingModels.insert(service)
                 Task {
@@ -67,7 +76,7 @@ struct MobileSettingsScreen: View {
                         if found.isEmpty { error = "服务中暂无可用模型。" }
                     } catch { self.error = error.localizedDescription }
                 }
-            }.disabled(loadingModels.contains(service))
+            }.buttonStyle(ReaderActionStyle()).disabled(loadingModels.contains(service))
             if let found = models[service], !found.isEmpty {
                 let current = value.wrappedValue.model
                 let options = [(current, found.contains(current) ? current : "手动填写")]

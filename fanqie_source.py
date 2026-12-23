@@ -3,7 +3,9 @@
 import hashlib
 import json
 import re
-from concurrent.futures import ThreadPoolExecutor
+import time
+from collections.abc import MutableMapping
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from contextlib import closing, nullcontext
 from html import escape
 from io import BytesIO
@@ -14,10 +16,17 @@ import requests
 from lxml import etree
 from PIL import Image
 
-from vendor.fanqie_app import AppApiError, FanqieAppApi, parse_chapter_xhtml
+from storage import load, save
+from vendor.fanqie_app import (
+    AppApiError,
+    FanqieAppApi,
+    MissingChapterData,
+    parse_chapter_xhtml,
+)
 from vendor.fanqie_titles import FONT_MAP
 
 SITE = "https://fanqienovel.com"
+CHAPTER_API = "https://biek.top/api/fq.php"
 SEARCH = "https://novel.snssdk.com/api/novel/channel/homepage/search/search/v1/"
 SHARE_PAGE = "https://api.fqnovel.com/novel_ug/share/landing_page"
 PREFIX = "fanqie:"
@@ -28,6 +37,8 @@ INVALID_TEXT = re.compile(
 XHTML = "http://www.w3.org/1999/xhtml"
 OPF = {"o": "http://www.idpf.org/2007/opf", "dc": "http://purl.org/dc/elements/1.1/"}
 FACTS = ThreadPoolExecutor(max_workers=4)
+CHAPTERS_PER_BOOK = 8
+CHAPTER_POOL = ThreadPoolExecutor(max_workers=12, thread_name_prefix="fanqie")
 CDN = re.compile(
     r"p[0-9]+-(?:tt|novel(?:-sign)?|reading-sign)\.(?:byteimg\.com|bytecdn\.cn|fqnovelpic\.com)"
 )
@@ -302,7 +313,7 @@ def discover(group, category, board, offset=0):
             {"id": choice["id"], "name": choice["name"]} for choice in choices
         ]
         rows = []
-        for book in rank.get("book_list") or []:
+        for place, book in enumerate(rank.get("book_list") or [], start=offset + 1):
             ident = str(book["bookId"])
             title, author = title_text(book["bookName"]), title_text(book.get("author"))
             if mapped:
@@ -315,6 +326,7 @@ def discover(group, category, board, offset=0):
                 rows.append(
                     {
                         "ref": PREFIX + ident,
+                        "rank": place,
                         "title": title,
                         "author": author,
                         "format": "epub",
@@ -337,6 +349,13 @@ def discover(group, category, board, offset=0):
         raise ValueError("暂时无法读取番茄榜单，请重试。") from None
 
 
+def paid(chapter):
+    return any(
+        str(chapter.get(field)).lower() in {"1", "true"}
+        for field in ("needPay", "isPaidPublication", "isPaidStory")
+    )
+
+
 def directory(ident, expected, existing=()):
     data = api_data(f"{SITE}/api/reader/directory/detail", {"bookId": ident})
     try:
@@ -357,12 +376,7 @@ def directory(ident, expected, existing=()):
             raise ValueError
     except (KeyError, TypeError, AttributeError, ValueError):
         raise ValueError("番茄目录不完整，请稍后重试。") from None
-    if any(
-        str(chapter.get(field)).lower() in {"1", "true"}
-        for chapter in chapters
-        if chapter["itemId"] not in existing
-        for field in ("needPay", "isPaidPublication", "isPaidStory")
-    ):
+    if any(paid(chapter) for chapter in chapters if chapter["itemId"] not in existing):
         raise ValueError("目录含付费章节，当前无法整本导入。")
     return volumes, chapters
 
@@ -381,6 +395,106 @@ def chapter_body(xhtml):
     if any(INVALID_TEXT.search(line) for line in paragraphs):
         return []
     return paragraphs
+
+
+def reader_paragraphs(content):
+    # The website sometimes nests <p> tags or cuts the preview mid-paragraph.
+    if not isinstance(content, str) or not content or "PGC_VOICE" in content:
+        return []
+    page = etree.HTML(
+        content.encode(), parser=etree.HTMLParser(encoding="utf-8", no_network=True)
+    )
+    if page is None or page.xpath("//script|//form|//iframe"):
+        return []
+    lines = ["".join(p.itertext()).strip() for p in page.xpath("//body//p")]
+    return [line for line in lines if line]
+
+
+class PaidChapter(ValueError):
+    pass
+
+
+def reader_body(ident, item):
+    state, mapped = page_state(f"/reader/{item}")
+    chapter = state["reader"]["chapterData"]
+    if chapter.get("bookId") != ident or chapter.get("itemId") != item:
+        return []
+    if paid(chapter):
+        raise PaidChapter("章节已转为付费，当前无法整本导入。")
+    expected = word_count(chapter.get("chapterWordNumber"))
+    if not expected:
+        return []
+    content = title_text(chapter.get("content"))
+    body = reader_paragraphs(content.translate(FONT_MAP) if mapped else content)
+    preview = re.sub(r"\s+", "", "".join(body))
+    if not preview or INVALID_TEXT.search(preview):
+        return []
+    # The reported count can include the heading and whitespace.
+    heading = len(title_text(chapter.get("title")))
+    minimum = max(expected * 0.8, (expected - heading) * 0.96)
+    if chapter.get("isChapterLock") is False and len(preview) >= minimum:
+        return body
+
+    # The public API may return bare paragraphs without a title or chapter ID.
+    result = fetch(
+        CHAPTER_API, {"action": "content", "item_id": item}, timeout=25
+    ).json()
+    if not isinstance(result, dict) or result.get("code") != 0:
+        return []
+    raw = title_text(result.get("content")).strip()
+    if not re.search(r"</(?:html|body|article|p)>$", raw, re.I):
+        return []
+    body = reader_paragraphs(raw)
+    full = re.sub(r"\s+", "", "".join(body))
+    if (
+        not full.startswith(preview[:64])
+        or INVALID_TEXT.search(full)
+        or len(full) < minimum
+        or len(full) <= len(preview)
+    ):
+        return []
+    return body
+
+
+def download_reader(ident, items, received, progress, total):
+    def read(item):
+        for delay in (0, 2, 5):
+            if delay:
+                time.sleep(delay)
+            try:
+                body = reader_body(ident, item)
+            except PaidChapter:
+                raise
+            except (KeyError, TypeError, AttributeError, ValueError):
+                continue
+            if body:
+                return body
+        return []
+
+    # One shared pool caps aggregate traffic. Only queue a small window per
+    # book so a second download can start without waiting for the first book.
+    pending = iter(items[CHAPTERS_PER_BOOK:])
+    active = {CHAPTER_POOL.submit(read, item): item for item in items[:CHAPTERS_PER_BOOK]}
+    failed = False
+    try:
+        while active:
+            done, _ = wait(active, timeout=4, return_when=FIRST_COMPLETED)
+            if not done:
+                # A slow next request must not hold back a buffered reading window.
+                progress(len(received), total)
+            for future in done:
+                item = active.pop(future)
+                body = future.result()
+                if body:
+                    received[item] = body
+                    progress(len(received), total)
+                else:
+                    failed = True
+            while not failed and len(active) < CHAPTERS_PER_BOOK and (item := next(pending, None)):
+                active[CHAPTER_POOL.submit(read, item)] = item
+    finally:
+        for future in active:
+            future.cancel()
 
 
 def package_source(package):
@@ -417,6 +531,57 @@ def previous_snapshot(path):
         return {}, []
 
 
+class ChapterFiles(MutableMapping):
+    """Persist out-of-order chapters independently; keep only their IDs in RAM."""
+
+    def __init__(self, folder, ids):
+        self.folder = folder
+        self.saved = set()
+        for item in ids:
+            try:
+                self[item]
+            except (KeyError, ValueError, TypeError, FileNotFoundError):
+                continue
+            self.saved.add(item)
+
+    @staticmethod
+    def digest(item, body):
+        return hashlib.sha256(json.dumps([item, body], ensure_ascii=False).encode()).hexdigest()
+
+    def __getitem__(self, item):
+        record = load(self.folder / f"{item}.json", None)
+        if not isinstance(record, dict):
+            raise KeyError(item)
+        body = record.get("body")
+        if (not isinstance(body, list) or not body
+                or not all(isinstance(line, str) and line and not INVALID_TEXT.search(line) for line in body)
+                or record.get("hash") != self.digest(item, body)):
+            raise KeyError(item)
+        return body
+
+    def __setitem__(self, item, body):
+        # storage.save fsyncs and atomically renames before progress advances.
+        save(self.folder / f"{item}.json", {"body": body, "hash": self.digest(item, body)})
+        self.saved.add(item)
+
+    def __delitem__(self, item):
+        (self.folder / f"{item}.json").unlink(missing_ok=True)
+        self.saved.remove(item)
+
+    def __iter__(self):
+        return iter(self.saved)
+
+    def __contains__(self, item):
+        return item in self.saved
+
+    def __len__(self):
+        return len(self.saved)
+
+
+def body_digest(body):
+    return hashlib.sha256(re.sub(r"\s+", "", "".join(body)).encode()).digest()
+
+
 def acquire(ref, destination, progress, *, checkpoint=None, previous=None):
     book = details(ref)
     ident = ref.removeprefix(PREFIX)
@@ -437,11 +602,56 @@ def acquire(ref, destination, progress, *, checkpoint=None, previous=None):
     if not ids:
         return None
     checkpoint = checkpoint if checkpoint is not None else {}
-    if checkpoint.get("ids") != ids:
-        checkpoint.clear()
-        checkpoint.update(ids=ids, bodies={})
-    received = checkpoint["bodies"]
+    if folder := checkpoint.get("folder"):
+        save(folder / "task.json", {
+            "title": book["title"], "ids": ids,
+            "bookId": checkpoint.get("bookId"), "parse": checkpoint.get("parse", False),
+        })
+        received = ChapterFiles(folder, ids)
+    else:
+        if checkpoint.get("ids") != ids:
+            checkpoint.clear()
+            checkpoint.update(ids=ids, bodies={})
+        received = checkpoint["bodies"]
     rejected = set()
+    publish = checkpoint.get("publish")
+    readable = 0
+    last_publish = 0.0
+    published = checkpoint.get("published", 0)
+    readable_hashes = set()
+
+    def advance(done, total):
+        nonlocal readable, published, last_publish
+        progress(done, total)
+        if not publish or previous or done == total:
+            return
+        while readable < total and ids[readable] in received:
+            digest = body_digest(received[ids[readable]])
+            if digest in readable_hashes:
+                break
+            readable_hashes.add(digest)
+            readable += 1
+        if readable <= published:
+            return
+        # Publish the opening immediately. Batch later snapshots so long books
+        # don't rebuild the EPUB and library for every individual chapter.
+        if (published >= 5 and readable - published < max(5, published // 10)
+                and time.monotonic() - last_publish < min(30, 4 + published / 80)):
+            return
+        prefix = []
+        remaining = readable
+        for name, volume in volumes:
+            prefix.append((name, volume[:remaining]))
+            remaining -= len(prefix[-1][1])
+            if not remaining:
+                break
+        # No cover request on the critical path to opening the book.
+        preview = write_epub(
+            checkpoint["folder"] / "preview.epub", {**book, "cover": ""}, prefix, received
+        )
+        publish(preview, total)
+        published = readable
+        last_publish = time.monotonic()
 
     def receive(batch, result):
         for item in batch:
@@ -450,28 +660,39 @@ def acquire(ref, destination, progress, *, checkpoint=None, previous=None):
                 rejected.discard(item)
             elif result.get(item):
                 rejected.add(item)
-        progress(len(received), len(ids))
+        advance(len(received), len(ids))
 
-    progress(len(received), len(ids))
-    try:
-        with closing(FanqieAppApi(timeout=15, cache_path=None, max_devices=1)) as app:
-            app.session.max_redirects = 0
-            probes = list(dict.fromkeys([ids[0], ids[len(ids) // 2], ids[-1]]))
-            app.fetch_chapters(
-                [item for item in probes if item not in received],
-                ident,
-                on_batch=receive,
-                max_rounds=2,
-            )
-            if all(item in received for item in probes):
-                remaining = [item for item in ids if item not in received]
-                app.fetch_chapters(remaining, ident, on_batch=receive, max_rounds=2)
-    except (AppApiError, OSError, ValueError):
-        if received:
+    advance(len(received), len(ids))
+    probes = list(dict.fromkeys([ids[0], ids[len(ids) // 2], ids[-1]]))
+    # Give the first reading window priority over distant probes.
+    order = ids[:CHAPTERS_PER_BOOK] + probes + ids if publish else probes + ids
+    pending = [item for item in dict.fromkeys(order) if item not in received]
+    if pending:
+        download_reader(ident, pending, received, advance, len(ids))
+    if len(received) < len(ids):
+        try:
+            with closing(FanqieAppApi(timeout=15, cache_path=None, max_devices=1)) as app:
+                app.session.max_redirects = 0
+                app.fetch_chapters(
+                    [item for item in probes if item not in received],
+                    ident,
+                    on_batch=receive,
+                    max_rounds=2,
+                )
+                if all(item in received for item in probes):
+                    remaining = [item for item in ids if item not in received]
+                    app.fetch_chapters(remaining, ident, on_batch=receive, max_rounds=2)
+        except MissingChapterData:
             raise ValueError(
-                f"番茄下载中断，已取得 {len(received)} / {len(ids)} 章。"
+                f"番茄未返回章节正文，已取得 {len(received)} / {len(ids)} 章。"
+                "请稍后重试。"
             ) from None
-        raise ValueError("番茄正文暂不可用，请稍后重试。") from None
+        except (AppApiError, OSError, ValueError):
+            if received:
+                raise ValueError(
+                    f"番茄下载中断，已取得 {len(received)} / {len(ids)} 章。"
+                ) from None
+            raise ValueError("番茄正文暂不可用，请稍后重试。") from None
     pending_probes = set(probes) - received.keys()
     if pending_probes:
         issue = (
@@ -480,7 +701,7 @@ def acquire(ref, destination, progress, *, checkpoint=None, previous=None):
             else "未返回抽查章节的正文"
         )
         raise ValueError(
-            f"番茄{issue}，已取得 {len(received)} / {len(ids)} 章，暂未导入。"
+            f"番茄{issue}，已取得 {len(received)} / {len(ids)} 章。"
         )
     missing_ids = set(ids) - received.keys()
     missing = [
@@ -492,13 +713,18 @@ def acquire(ref, destination, progress, *, checkpoint=None, previous=None):
         raise ValueError(
             f"只取得 {len(received)} / {len(ids)} 章，{issue}《{examples}》等正文。"
         )
-    hashes = {
-        hashlib.sha256(re.sub(r"\s+", "", "".join(body)).encode()).digest()
-        for body in received.values()
-    }
-    if len(hashes) != len(ids):
-        received.clear()
-        progress(0, len(ids))
+    first_seen = {}
+    duplicates = set()
+    for item in ids:
+        digest = body_digest(received[item])
+        if digest in first_seen:
+            duplicates.update((first_seen[digest], item))
+        else:
+            first_seen[digest] = item
+    if duplicates:
+        for item in duplicates:
+            del received[item]
+        progress(len(received), len(ids))
         raise ValueError("番茄返回了重复的章节正文，请稍后重试。")
     destination.mkdir(parents=True, exist_ok=False)
     return write_epub(

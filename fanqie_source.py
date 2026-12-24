@@ -3,6 +3,7 @@
 import hashlib
 import json
 import re
+import threading
 import time
 from collections.abc import MutableMapping
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
@@ -44,9 +45,25 @@ CDN = re.compile(
 )
 
 
+# Each download worker keeps its own HTTPS connections across paragraphs.
+_connections = threading.local()
+
+
+def init_download_session():
+    _connections.session = requests.Session()
+
+
+def _get(url, **kwargs):
+    session = getattr(_connections, "session", None)
+    if session is None:
+        return requests.get(url, **kwargs)
+    session.cookies.clear()
+    return session.get(url, **kwargs)
+
+
 def fetch(url, params=None, *, timeout=15):
     try:
-        response = requests.get(
+        response = _get(
             url,
             params=params,
             headers={"User-Agent": "Mozilla/5.0"},
@@ -93,7 +110,7 @@ def cover_image(url):
     if not cover_link(url):
         raise ValueError("封面地址无效。")
     try:
-        with requests.get(
+        with _get(
             url, stream=True, timeout=8, allow_redirects=False
         ) as response:
             mime = response.headers.get("Content-Type", "").split(";", 1)[0].strip()
@@ -344,41 +361,50 @@ def comment_row(comment):
     }
 
 
-def comments(ref, chapter, paragraph=None, offset=0, summary=False):
+def discussion_index(ref, chapter):
+    data = api_data(UGC + "idea/list/v/", {
+        "aid": 1967, "book_id": ref[len(PREFIX):], "item_id": chapter, "item_version": 0,
+    })
+    if "idea_data" not in data:
+        raise ValueError("番茄没有返回段评索引。")
+    return {int(i) for i, item in (data["idea_data"] or {}).items()
+            if i.isdecimal() and int(item.get("idea_count", 0)) > 0}
+
+
+def comments(ref, chapter, paragraph=None, offset=0, count=20):
     if (not isinstance(ref, str) or not ref.startswith(PREFIX) or not ID.fullmatch(ref[len(PREFIX):])
             or not isinstance(chapter, str) or not ID.fullmatch(chapter)
             or (paragraph is not None and (type(paragraph) is not int or not 0 <= paragraph <= 99999))
-            or type(offset) is not int or not 0 <= offset <= 2147483647 or type(summary) is not bool):
+            or type(offset) is not int or not 0 <= offset <= 2147483647 or type(count) is not int or count < 1):
         raise ValueError("评论位置无效。")
     book = ref[len(PREFIX):]
-    params = {"aid": 1967, "book_id": book, "item_id": chapter, "offset": offset, "count": 1 if summary else 12}
+    params = {"aid": 1967, "book_id": book, "item_id": chapter, "offset": offset, "count": min(count, 50)}
     if paragraph is None:
         path, items, total = "novel_comment/item/v2/", "comment", "comment_cnt"
     else:
         path, items, total = "idea/comment_list/v/", "comments", "count"
-        params.update(para_index=paragraph, item_version=0)
+        params.update(para_index=paragraph, item_version=0, sort=1)
     try:
         data = api_data(UGC + path, params)
         count = int(data[total])
         quote = title_text(data.get("para_src_content"))
         rows = []
-        if not summary:
-            for comment in data[items] or []:
-                if str(comment["group_id"]) != chapter or str(comment["book_id"]) != book:
-                    continue
-                position = (comment.get("comment_pos") or {}).get("start_para_index")
-                if paragraph is not None and position is not None and str(position) != str(paragraph):
-                    continue
-                rows.append({
-                    **comment_row(comment), "id": str(comment["comment_id"]),
-                    "time": word_count(comment.get("create_timestamp")),
-                    "likes": word_count(comment.get("digg_count")) or 0,
-                    "replyCount": word_count(comment.get("reply_count")) or 0,
-                    "replies": [comment_row(r) for r in (comment.get("detail_reply_list") or [])[:3]],
-                })
+        for comment in data[items] or []:
+            if str(comment["group_id"]) != chapter or str(comment["book_id"]) != book:
+                continue
+            position = (comment.get("comment_pos") or {}).get("start_para_index")
+            if paragraph is not None and position is not None and str(position) != str(paragraph):
+                continue
+            rows.append({
+                **comment_row(comment), "id": str(comment["comment_id"]),
+                "time": word_count(comment.get("create_timestamp")),
+                "likes": word_count(comment.get("digg_count")) or 0,
+                "replyCount": word_count(comment.get("reply_count")) or 0,
+                "replies": [comment_row(r) for r in (comment.get("detail_reply_list") or [])[:3]],
+            })
         next_offset = int(data.get("next_offset") or 0)
         return {"count": count, "quote": quote, "rows": rows,
-                "next": next_offset if data.get("has_more") and next_offset > offset and not summary else None}
+                "next": next_offset if data.get("has_more") and next_offset > offset else None}
     except (ValueError, KeyError, TypeError, AttributeError):
         raise ValueError("暂时无法读取番茄评论，请稍后重试。") from None
 

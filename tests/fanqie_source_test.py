@@ -163,6 +163,7 @@ class ReaderDownload(unittest.TestCase):
                 patch.object(source, "directory", return_value=(volumes, CHAPTERS)),
                 ThreadPoolExecutor(1) as worker,
                 patch.object(server, "SOURCE_WORKERS", worker),
+                patch.object(server.fanqie_offline, "enqueue") as enqueue,
             ):
                 with patch.object(source, "download_reader", side_effect=partial):
                     job = download()
@@ -207,6 +208,8 @@ class ReaderDownload(unittest.TestCase):
                 self.assertEqual(source.previous_snapshot(server.path_for(final["originalUrl"]))[1], ids)
                 self.assertEqual([row["title"] for row in final["toc"]], ["第一卷", "第二卷"])
                 self.assertFalse((server.SOURCE_PARTIALS / BOOK_ID).exists())
+                self.assertEqual([server.fanqie_offline.chapter_ids(*call.args)
+                                  for call in enqueue.call_args_list], [ids[:1], ids[1:]])
 
     def test_first_slow_probe_does_not_stall_other_chapters(self):
         chapters = [
@@ -637,10 +640,12 @@ class FanqieDiscussion(unittest.TestCase):
                              dict(base, group_id=BOOK_ID), dict(base, book_id=chapter)],
                 "count": 2301, "has_more": True, "next_offset": 12, "para_src_content": "示例段落"}
         with patch.object(source, "api_data", return_value=page) as get:
-            summary = book_source.call({**payload, "paragraph": 0, "summary": True})
-            self.assertEqual(get.call_args.args[1]["count"], 1)
-            self.assertEqual(summary, {"rows": [], "quote": "示例段落", "count": 2301, "next": None})
-            result = book_source.call({**payload, "paragraph": 0})
+            with self.assertRaises(ValueError):
+                book_source.call({**payload, "paragraph": 0})
+            get.assert_not_called()
+            result = source.comments(REF, chapter, 0)
+            self.assertEqual(get.call_args.args[1]["count"], 20)
+            self.assertEqual(get.call_args.args[1]["sort"], 1)
             self.assertEqual(get.call_args.args[1]["para_index"], 0)
             self.assertEqual(result["next"], 12)
             row, = result["rows"]
@@ -649,7 +654,7 @@ class FanqieDiscussion(unittest.TestCase):
             self.assertNotIn("private", str(result))
             self.assertEqual(row["images"], [base["image_url"][0]])
         with patch.object(source, "api_data", return_value={"comment_cnt": 3, "comment": [base]}) as get:
-            result = book_source.call({**payload, "offset": 12})
+            result = source.comments(REF, chapter, offset=12)
             self.assertNotIn("para_index", get.call_args.args[1])
             self.assertEqual(get.call_args.args[1]["offset"], 12)
             self.assertEqual(result["count"], 3)

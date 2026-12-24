@@ -5426,3 +5426,12 @@ body[data-theme="night"] .paper-plate { filter:brightness(.79); }
   }
   .discussion-row { gap:10px; }
 }
+
+.comment-settings input[type=number] {
+  width:106px; height:38px; padding:0 10px; border:1px solid var(--line);
+  border-radius:9px; color:var(--text); background:var(--surface); font:inherit; text-align:right;
+}
+.comment-settings p { color:var(--secondary); font-size:12px; line-height:1.7; margin:0 0 10px; }
+.comment-settings .source-task-row { border-top:1px solid var(--line); font-size:13px; }
+.comment-settings .source-task-info { display:grid; grid-template-columns:minmax(0,1fr); gap:4px; }
+.comment-settings .source-task-info [role=status] { max-width:100%; font-size:12px; }

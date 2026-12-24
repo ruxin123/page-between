@@ -60,6 +60,7 @@ import chapter_edit
 import book_source
 import book_margins
 import fanqie_source
+import fanqie_offline
 
 SOURCE_TASKS = {}
 SOURCE_LOCK = threading.Lock()
@@ -67,7 +68,7 @@ SOURCE_PARTIALS = DATA.with_name(DATA.name + "-fanqie-downloads")
 SOURCE_WORKERS = ThreadPoolExecutor(max_workers=3, thread_name_prefix="book-download")
 SOURCE_BUSY = {"queued", "downloading", "importing"}
 SOURCE_CAPACITY = 32
-BOOK_ARCHIVES = threading.Lock()
+BOOK_ARCHIVES = fanqie_offline.ARCHIVES
 
 
 def publish_fanqie_update(previous, source, *, pending=None):
@@ -113,6 +114,8 @@ def publish_fanqie_update(previous, source, *, pending=None):
                     original.unlink(missing_ok=True)
             except OSError:
                 pass
+        if len(new) > len(old):
+            fanqie_offline.enqueue(updated, len(old))
         return updated, len(new) - len(old)
 
 
@@ -125,6 +128,7 @@ def add_fanqie_preview(source, total):
         library_folders.add_download(collection, book, "fanqie")
         save(BOOK_ROOT / book["id"] / "book.json", book)
         save(DATA / "library.json", collection)
+    fanqie_offline.enqueue(book)
     return book
 
 
@@ -283,6 +287,8 @@ def source_download(payload):
                         collection = library()
                         library_folders.add_download(collection, book, provider)
                         save(DATA / "library.json", collection)
+                    if provider == "fanqie":
+                        fanqie_offline.enqueue(book)
                     if book["parseEnabled"]:
                         start_job(book["id"])
                 finish(status="ready", book=book, duplicate=duplicate)
@@ -339,6 +345,7 @@ def set_book_deleted(ident, deleted):
                 pass  # A missing original must not prevent removal from the library.
         updated = update_book(ident, {"deletedAt": time.time() if deleted else None})
         if deleted:
+            fanqie_offline.pause(ident)
             for key, control in list(ai_tutor.CANCELLATIONS.items()):
                 if control.get("book") == ident:
                     ai_tutor.cancel(key, ident)
@@ -808,8 +815,11 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.json({"error": "请通过页间 App 打开此阅读空间。"}, 401)
             if route.path == "/api/book-source/settings":
                 collection = library()
-                return self.json({**book_source.settings(), "downloadFolders": collection.get("downloadFolders", {}),
+                return self.json({**book_source.settings(), "comments": fanqie_offline.settings(), "downloadFolders": collection.get("downloadFolders", {}),
                                   "folders": [{"name": f["name"], "id": f["id"]} for f in collection.get("folders", [])]})
+            if route.path == "/api/book-source/comments":
+                return self.json({"tasks": [fanqie_offline.progress(b) for b in library()["books"]
+                                            if not b.get("deletedAt") and fanqie_offline.chapter_ids(b)]})
             if route.path == "/api/book-source/component":
                 return self.json(dict(book_source.INSTALL))
             if route.path == "/api/book-source/cover":
@@ -1194,6 +1204,23 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.json({"folders": folders, "downloadFolders": collection.get("downloadFolders", {})})
             if re.fullmatch(r"/api/books/[A-Za-z0-9][A-Za-z0-9_-]{0,80}/(?:remove|restore)", route.path):
                 return self.json({"book":set_book_deleted(route.path.split("/")[-2], route.path.endswith("/remove"))})
+            if route.path == "/api/book-source/comments/settings":
+                return self.json(fanqie_offline.configure(payload))
+            if route.path in {"/api/book-source/comments", "/api/book-source/comments/download"}:
+                book = book_for(payload.get("book"))
+                if not book or not fanqie_offline.chapter_ids(book):
+                    raise ValueError("找不到这本番茄小说。")
+                if route.path.endswith("/download"):
+                    if payload.get("action") == "pause":
+                        fanqie_offline.pause(book["id"], pending=book.get("sourcePending"))
+                    elif payload.get("action") == "fill":
+                        if not fanqie_offline.settings()["download"]:
+                            raise ValueError("请先设置每段下载条数。")
+                        fanqie_offline.enqueue(book, fill=True)
+                    else:
+                        raise ValueError("评论下载操作无效。")
+                    return self.json(fanqie_offline.progress(book))
+                return self.json(fanqie_offline.read(book, payload))
             if route.path == "/api/book-source/install":
                 return self.json(book_source.install_component())
             if route.path == "/api/book-source/query":
@@ -1749,6 +1776,7 @@ def main():
 
         threading.Thread(target=follow_parent, daemon=True).start()
     restore_source_downloads()
+    fanqie_offline.restore(library()["books"])
     resume_pending_jobs()
     PDF_PREPARATION.restore(library()["books"])
     if APP_MODE:

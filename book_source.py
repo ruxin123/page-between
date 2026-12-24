@@ -216,9 +216,6 @@ def call(payload):
         return fanqie_source.search(bounded(payload.get("query"), 500), payload.get("cursor"))
     if operation == "facts" and payload.get("provider") == "fanqie":
         return fanqie_source.facts(payload.get("refs"))
-    if operation == "comments" and payload.get("provider") == "fanqie":
-        return fanqie_source.comments(payload.get("ref"), payload.get("chapter"), payload.get("paragraph"),
-                                       payload.get("offset", 0), payload.get("summary", False))
     if operation == "discover" and payload.get("provider") == "fanqie":
         return fanqie_source.discover(payload.get("group", "1"), payload.get("category", ""), payload.get("board", "recommend"), payload.get("offset", 0))
     if operation == "search":

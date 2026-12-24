@@ -32,6 +32,83 @@ export function createBookSourceSettings({ api, post, toast }) {
     }
   }
 
+  function commentSettings(config) {
+    const section = panel.querySelector(".comment-settings");
+    for (const input of section.querySelectorAll("input")) {
+      const key = input.name, toggle = input.type === "checkbox";
+      const field = toggle ? "checked" : "value";
+      input[field] = config[key];
+      input.onchange = async () => {
+        if (!input.checkValidity()) {
+          input.reportValidity();
+          input[field] = config[key];
+          return;
+        }
+        input.disabled = true;
+        try {
+          const values = await post("/api/book-source/comments/settings", {
+            [key]: toggle ? input.checked : input.valueAsNumber,
+          });
+          config[key] = values[key];
+        } catch (error) {
+          input[field] = config[key];
+          toast(error.message, { kind:"error" });
+        } finally {
+          input.disabled = false;
+        }
+      };
+    }
+    const list = section.querySelector("[data-discussions]");
+    let timer;
+    async function progress() {
+      clearTimeout(timer);
+      if (!section.isConnected || panel.hidden) return;
+      try {
+        const { tasks } = await api("/api/book-source/comments");
+        if (!section.isConnected) return;
+        for (const task of tasks) {
+          let row = [...list.children].find(el => el.dataset.book === task.id);
+          if (!row) {
+            row = document.createElement("div");
+            row.dataset.book = task.id;
+            row.className = "source-task-row";
+            row.innerHTML = `<div class="source-task-info"><strong></strong><span role="status"></span></div>
+              <button type="button" class="secondary-button"></button>`;
+            row.querySelector("strong").textContent = task.title;
+            list.append(row);
+          }
+          row.dataset.status = task.running ? "downloading" : "";
+          row.style.setProperty("--download", 100 * task.done / task.total + "%");
+          const label = row.querySelector("[role=status]");
+          const prefix = task.stopping ? "暂停中" : task.running ? "下载中" : task.error || "";
+          label.textContent = `${prefix} ${task.done} / ${task.total} 章`.trim();
+          const button = row.querySelector("button");
+          button.hidden = task.done === task.total;
+          button.disabled = task.stopping;
+          button.textContent = task.running ? "暂停" : task.done || task.error ? "继续下载" : "补下评论";
+          button.onclick = async () => {
+            clearTimeout(timer);
+            button.disabled = true;
+            try {
+              await post("/api/book-source/comments/download", {
+                action: task.running ? "pause" : "fill", book:task.id,
+              });
+            } catch (error) {
+              toast(error.message, { kind:"error" });
+            } finally {
+              button.disabled = false;
+              progress();
+            }
+          };
+        }
+        if (tasks.some(t => t.running)) timer = setTimeout(progress, 2000);
+      } catch (error) {
+        toast(error.message, { kind:"error" });
+      }
+    }
+    progress();
+  }
+
   async function show() {
     if (loading) return;
     loading = true;
@@ -43,11 +120,21 @@ export function createBookSourceSettings({ api, post, toast }) {
           <span class="destination-provider"><span class="service-symbol">${icon(symbol)}</span>${name}</span>
           <select aria-label="${name} 下载文件夹" data-destination="${id}"></select>
         </div>`).join("")}
-      </section><form class="service-form"><div class="service-heading"><span class="service-symbol">${icon("search")}</span><div><h2>Z-Library</h2></div></div><fieldset><legend class="visually-hidden">书源账号</legend>
+      </section>
+      <section class="settings-section comment-settings">
+        <h2>番茄离线评论</h2>
+        <label class="setting-row">每段显示条数<input name="display" type="number" min="1" step="1" required></label>
+        <label class="setting-row">每段下载条数<input name="download" type="number" min="0" step="1" required></label>
+        <label class="setting-row">段尾显示评论总数<input name="showCount" type="checkbox" role="switch" class="ui-switch"></label>
+        <p>章评使用相同条数。下载填 0 可关闭后续下载，已存评论保留。</p>
+        <div data-discussions></div>
+      </section>
+      <form class="service-form"><div class="service-heading"><span class="service-symbol">${icon("search")}</span><div><h2>Z-Library</h2></div></div><fieldset><legend class="visually-hidden">书源账号</legend>
         <label class="service-field">账号邮箱<input name="email" type="email" required maxlength="320" autocomplete="username" value="${escapeHTML(config.email)}"></label>
         <label class="service-field">密码<input name="password" type="password" maxlength="4096" autocomplete="new-password" placeholder="${config.hasPassword ? "已保存，留空保持现有密码" : "填写账号密码"}"></label>
         <div class="service-actions"><button class="primary-button" type="submit">保存设置</button><button class="secondary-button" type="button" data-test ${config.hasPassword ? "" : "disabled"}>测试连接</button><a href="#/source">去找书</a></div></fieldset><p class="service-result" data-result role="status" aria-live="polite"></p></form>
         <div class="source-component" ${config.installed ? "hidden" : ""}><p data-component-state>搜索组件未安装</p><button class="secondary-button" data-install ${config.installed ? "hidden" : ""}>安装组件</button></div>`;
+      commentSettings(config.comments || { display:20, download:20, showCount:true });
       updateFolders(config.folders || [], config.downloadFolders);
       panel.querySelector(".destinations").onchange = changeFolder;
       const form = panel.querySelector("form"),

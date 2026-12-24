@@ -51,19 +51,42 @@ const { webkit, chromium } = require("playwright");
         const rows = Array.from({length:30}, (_,i) => ({rank:i+1, ref, title:q.board+" "+(i+1), author:"演示作者", audience:"13万人在读"}));
         return route.fulfill({json:{rows,categories:[],next_offset:null}});
       }
-      assert.equal(q.operation,"comments");
-      assert.equal(q.ref,ref);
+      errors.push("Unexpected book source call: " + q.operation);
+      return route.abort();
+    });
+    const options = {display:20,download:20,showCount:true};
+    await page.route("**/api/book-source/settings", route => route.fulfill({json:{comments:options,email:"",installed:true}}));
+    await page.route("**/api/book-source/comments/settings", route => {
+      Object.assign(options, route.request().postDataJSON());
+      return route.fulfill({json:options});
+    });
+    let running = false;
+    await page.route("**/api/book-source/comments/download", route => {
+      const request = route.request().postDataJSON();
+      assert.equal(request.book, "demo-a");
+      running = request.action === "fill";
+      return route.fulfill({json:{}});
+    });
+    await page.route("**/api/book-source/comments", async route => {
+      if (route.request().method() === "GET") return route.fulfill({json:{tasks:[{id:"demo-a", title:"测试小说", done:0, total:2, running}]}});
+      const q = route.request().postDataJSON();
+      calls.push(q);
+      assert.equal(q.book,"demo-a");
       assert(ids.includes(q.chapter));
       const chapter = ids.indexOf(q.chapter), i = q.paragraph;
-      const quote = i === null ? "" : i === 1 ? "错位段落" : paragraph(chapter,i);
-      if (q.summary && i === 2) await new Promise(resolve=>setTimeout(resolve,500));
-      if (!q.summary && fail) {
+      if (i === undefined) {
+        const marks = {};
+        for (let n=0; n<65; n++) {
+          marks[n] = {quote: n === 1 ? "错位段落" : paragraph(chapter,n),count:n === 3 ? 0 : 243};
+        }
+        return route.fulfill({json:{marks,showCount:true}});
+      }
+      if (fail) {
         fail = false;
         return route.fulfill({status:400,json:{error:"评论读取失败"}});
       }
-      const rows = q.summary || chapter === 1 ? [] : [{id:String(q.offset),name:"示例读者",text:"<b>评论</b> " + q.offset,likes:7,replyCount:1,replies:[{name:"回复者",text:"看到了"}]}];
-      return route.fulfill({json:{quote,rows,count:chapter === 1 && i === null ? 0 : i === 3 ? 0 : 243,
-        next:!q.offset && rows.length ? 12 : null}});
+      const rows = chapter === 1 ? [] : [{id:"1",name:"示例读者",text:"<b>评论</b> 0",likes:7,replyCount:1,replies:[{name:"回复者",text:"看到了"}]}];
+      return route.fulfill({json:{quote:i===null ? "" : paragraph(chapter,i),rows,saved:rows.length,count:chapter ? 0 : 243}});
     });
     await page.goto(base + "/#/source");
     await find(".ranked-book").first().waitFor();
@@ -84,7 +107,7 @@ const { webkit, chromium } = require("playwright");
     await first.waitFor();
     await frame.locator('[aria-label^="第 5 段，"]').waitFor();
     assert.equal(await frame.locator('[aria-label^="第 2 段，"],[aria-label^="第 4 段，"]').count(),0);
-    assert(calls.filter(q=>q.summary).length < 20);
+    assert.equal(calls.filter(q=>q.chapter).length,1);
     assert.deepEqual(await geometry(),before);
     await first.click();
     await page.getByText("评论读取失败").waitFor();
@@ -92,9 +115,8 @@ const { webkit, chromium } = require("playwright");
     await find(".discussion-row").waitFor();
     assert.equal(await find(".discussion blockquote").innerText(),paragraph(0,0));
     assert.equal(await find(".discussion-row p").first().textContent(),"<b>评论</b> 0");
-    await find(".discussion [data-next]").click();
-    await find(".discussion-row").nth(1).waitFor();
-    assert.equal(calls.at(-1).offset,12);
+    assert(await find(".discussion [data-next]").isHidden());
+    assert.match(await find(".discussion [role=status]").textContent(), /已保存前 1 条/);
     await find(".discussion [data-chapter]").click();
     await find(".discussion h2").filter({hasText:"章评"}).waitFor();
     await find(".discussion-row").first().waitFor();
@@ -134,7 +156,21 @@ const { webkit, chromium } = require("playwright");
     await page.goto(base + "/#/read/demo-b");
     await ready();
     assert(await find("#chapter-comments").isHidden());
+    await page.goto(base + "/#/settings/source");
+    const section = find(".comment-settings");
+    for (const [key, value] of [["display", "5"], ["download", "30"]]) {
+      const field = section.locator("input[name="+key+"]");
+      await field.fill(value);
+      await Promise.all([page.waitForResponse("**/api/book-source/comments/settings"), field.blur()]);
+    }
+    await Promise.all([page.waitForResponse("**/api/book-source/comments/settings"), section.locator("input[name=showCount]").click()]);
+    assert.deepEqual(options,{display:5,download:30,showCount:false});
+    await section.getByText("补下评论",{exact:true}).click();
+    await section.getByText("暂停",{exact:true}).click();
+    await section.getByText("补下评论",{exact:true}).waitFor();
+    assert.equal(running,false);
+    assert(await section.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
     assert.deepEqual(errors,[]);
-    console.log(engine,"rankings, quote validation, pagination, scroll, chapter change, badge preference and retry passed.");
+    console.log(engine,"rankings, quote validation, offline threads, scroll, chapter change, badge preference and retry passed.");
   } finally { await browser.close(); }
 })().catch(error=>{console.error(error);process.exitCode=1});

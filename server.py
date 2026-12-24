@@ -43,6 +43,7 @@ from pdf_preparation import PDFPreparation
 from paths import DATA, RUNTIME, DEMO, APP_MODE, DATA_PREFIX, CACHE
 from storage import load, save
 import ai_tutor
+import library_folders
 import translation
 from cache_policy import discard_export, prune_exports
 import service_settings
@@ -121,7 +122,7 @@ def add_fanqie_preview(source, total):
     book["sourcePending"] = total
     with MUTEX:
         collection = library()
-        collection["books"].append(book)
+        library_folders.add_download(collection, book, "fanqie")
         save(BOOK_ROOT / book["id"] / "book.json", book)
         save(DATA / "library.json", collection)
     return book
@@ -270,10 +271,17 @@ def source_download(payload):
                 if book and book.get("deletedAt"):
                     book = set_book_deleted(book["id"], False)
                 if book is None:
-                    book = import_book(source, enabled=enabled)
+                    paper = checkpoint.get("paper")
+                    if paper:
+                        book = import_book(source, enabled=enabled, title=paper["title"])
+                        book.update(sourceRef=ref, author=paper["author"] or book.get("author", ""))
+                        save(BOOK_ROOT / book["id"] / "book.json", book)
+                    else:
+                        book = import_book(source, enabled=enabled)
+                    provider = "arxiv" if paper else "fanqie" if ref.startswith(fanqie_source.PREFIX) else "zlibrary"
                     with MUTEX:
                         collection = library()
-                        collection["books"].append(book)
+                        library_folders.add_download(collection, book, provider)
                         save(DATA / "library.json", collection)
                     if book["parseEnabled"]:
                         start_job(book["id"])
@@ -799,7 +807,9 @@ class Handler(SimpleHTTPRequestHandler):
             if not self.authenticated():
                 return self.json({"error": "请通过页间 App 打开此阅读空间。"}, 401)
             if route.path == "/api/book-source/settings":
-                return self.json(book_source.settings())
+                collection = library()
+                return self.json({**book_source.settings(), "downloadFolders": collection.get("downloadFolders", {}),
+                                  "folders": [{"name": f["name"], "id": f["id"]} for f in collection.get("folders", [])]})
             if route.path == "/api/book-source/component":
                 return self.json(dict(book_source.INSTALL))
             if route.path == "/api/book-source/cover":
@@ -1145,7 +1155,10 @@ class Handler(SimpleHTTPRequestHandler):
                         )
                         with MUTEX:
                             collection = library()
-                            collection["books"].append(book)
+                            if query.get("provider") == ["zlibrary"]:
+                                library_folders.add_download(collection, book, "zlibrary")
+                            else:
+                                collection["books"].append(book)
                             save(DATA / "library.json", collection)
                         if book["parseEnabled"]:
                             start_job(book["id"])
@@ -1174,12 +1187,11 @@ class Handler(SimpleHTTPRequestHandler):
                     return self.json(book_margins.export(book, state, payload.get("format")))
                 return self.json({"item": book_margins.change(book, payload)})
             if route.path == "/api/folders":
-                import library_folders
                 with MUTEX:
                     collection = library()
                     folders = library_folders.change(collection, payload)
                     save(DATA / "library.json", collection)
-                return self.json({"folders": folders})
+                return self.json({"folders": folders, "downloadFolders": collection.get("downloadFolders", {})})
             if re.fullmatch(r"/api/books/[A-Za-z0-9][A-Za-z0-9_-]{0,80}/(?:remove|restore)", route.path):
                 return self.json({"book":set_book_deleted(route.path.split("/")[-2], route.path.endswith("/remove"))})
             if route.path == "/api/book-source/install":
@@ -1709,6 +1721,9 @@ def main():
             upgrade()
         except (OSError, ValueError):
             print("演示增强资料暂未更新，已有书库保留。", file=sys.stderr)
+    collection = library()
+    if library_folders.initialize(collection):
+        save(DATA / "library.json", collection)
     upgrade_pdf_outlines()
     for book in library()["books"]:
         chapters = book.get("chapters") or []

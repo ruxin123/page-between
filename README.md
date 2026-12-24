@@ -41,9 +41,23 @@
 
 番茄小说无需配置账号，仅支持免费章节。页间先读取官网正文。官网返回片段时，页间会向[第三方正文接口](https://biek.top/test_api.php?api=60e8e605fe29d69bcc923ed919d62ffd)发送公开章节 ID，并核对返回内容的开头和字数。该服务能看到章节 ID 和网络地址。下载可用性取决于书源和接口状态。
 
-### 其他书源
+### arXiv 论文与自动归档
 
-Z-Library 支持 ISBN 搜索和按格式、语言筛选。首次使用需在「设置 → 书源账号」安装本机组件并保存自己的邮箱、密码。组件安装依赖 Node.js 22+、npm、uv 与 Git，密码保存在 App 本地配置文件中。 [zlibrary-mcp](https://github.com/rookslog/zlibrary-mcp)
+以下功能已加入 macOS 开发版，尚未包含在 0.5.38 安装包中。
+
+在「找书」选择「arXiv 论文」，可浏览近期收录的论文，按标题、作者或关键词检索，也可以直接粘贴 arXiv 编号、论文链接或 arXiv DOI。支持学科筛选和按时间排序。打开详情查看摘要，点「下载导入」即可将原版 PDF 保存到书库。
+
+| 找论文 | 默认下载文件夹 |
+| --- | --- |
+| ![天文台夜空下的论文检索与学科筛选](docs/screenshots/arxiv.png) | ![在书源与下载中为三个来源分别指定文件夹](docs/screenshots/download-folders.png) |
+
+默认将 Z-Library 下载放入「书籍」，番茄小说放入「小说」，arXiv 放入「论文」。已有同名文件夹会直接沿用。打开「设置 → 服务与隐私 → 书源与下载」，可以为每个来源选择其他文件夹或「不放入文件夹」。更改只影响之后新入库的内容。文件夹改名后仍然有效，删除后对应来源改为不自动归档。
+
+检索优先使用 [arXiv API](https://info.arxiv.org/help/api/user-manual.html)。近期收录列表使用 [DataCite 的 arXiv DOI 索引](https://info.arxiv.org/help/doi.html)，arXiv 检索服务不可用时也会用此索引查询。检索服务会收到搜索词和筛选条件，PDF 从 arXiv 下载。论文内容遵循各自的许可。
+
+### Z-Library
+
+Z-Library 支持 ISBN 搜索和按格式、语言筛选。首次使用需在「设置 → 服务与隐私 → 书源与下载」（0.5.38 中为「书源账号」）安装本机组件并保存自己的邮箱、密码。组件安装依赖 Node.js 22+、npm、uv 与 Git，密码保存在 App 本地配置文件中。 [zlibrary-mcp](https://github.com/rookslog/zlibrary-mcp)
 
 Z-Library 下载文件暂存在本机缓存目录，导入后清理。MCP 暂存目录需支持硬链接，默认的 macOS 系统缓存目录符合要求。
 

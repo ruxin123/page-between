@@ -622,12 +622,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     }
   }
 
-  func importLocalBook(_ file: URL, parse: Bool) async throws {
+  func importLocalBook(_ file: URL, parse: Bool, fromBookSource: Bool = false) async throws {
     guard let base = base, ready, file.isFileURL, supported.contains(file.pathExtension.lowercased()),
       let size = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize, size > 0, size <= BookSourceWindow.maximumBytes
     else { throw NSError(domain: "Import", code: 1) }
     var parts = URLComponents(url: base.appendingPathComponent("api/import"), resolvingAgainstBaseURL: false)!
     parts.queryItems = [URLQueryItem(name: "name", value: file.lastPathComponent), URLQueryItem(name: "parse", value: parse ? "1" : "0")]
+    if fromBookSource { parts.queryItems?.append(URLQueryItem(name: "provider", value: "zlibrary")) }
     var request = self.request(parts.url!); request.httpMethod = "POST"; request.timeoutInterval = 180
     request.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
     let (_, response) = try await URLSession.shared.upload(for: request, fromFile: file)
@@ -639,7 +640,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
       let source = BookSourceWindow(demo: demo)
       source.importBook = { [weak self] file, parse in
         guard let self = self else { throw NSError(domain: "Import", code: 1) }
-        try await self.importLocalBook(file, parse: parse)
+        try await self.importLocalBook(file, parse: parse, fromBookSource: true)
         _ = try? await self.web.evaluateJavaScript("window.dispatchEvent(new Event('app-library-refresh'))")
       }
       source.showLibrary = { [weak self] in self?.loadMain("/library") }

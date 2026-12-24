@@ -1,18 +1,55 @@
-import { escapeHTML, icon } from "./shared.mjs";
+import { escapeHTML, icon, refreshDropdown } from "./shared.mjs";
 
 export function createBookSourceSettings({ api, post, toast }) {
   const panel = document.getElementById("settings-source");
   let loading = false;
+  const sources = [["zlibrary", "Z-Library", "library"], ["fanqie", "番茄小说", "pages"], ["arxiv", "arXiv", "scroll"]];
+  function updateFolders(folders, values = {}) {
+    for (const select of panel.querySelectorAll("[data-destination]")) {
+      const provider = select.dataset.destination;
+      const id = values[provider] ?? select.value;
+      select.replaceChildren(...folders.map(f => new Option(f.name, f.id)), new Option("不放入文件夹", ""));
+      select.value = folders.some(f => f.id === id) ? id : "";
+      select.dataset.saved = select.value;
+      refreshDropdown(select);
+    }
+  }
+
+  async function changeFolder(event) {
+    const select = event.target;
+    const provider = select.dataset.destination;
+    if (!provider) return;
+    select.disabled = true;
+    try {
+      await post("/api/folders", { operation: "downloadFolder", provider, id: select.value });
+      select.dataset.saved = select.value;
+    } catch (error) {
+      select.value = select.dataset.saved;
+      toast(error.message, { kind: "error" });
+    } finally {
+      select.disabled = false;
+      refreshDropdown(select);
+    }
+  }
+
   async function show() {
     if (loading) return;
     loading = true;
     try {
       const config = await api("/api/book-source/settings");
-      panel.innerHTML = `<form class="service-form"><div class="service-heading"><span class="service-symbol">${icon("search")}</span><div><h2>Z-Library</h2></div></div><fieldset><legend class="visually-hidden">书源账号</legend>
+      panel.innerHTML = `<section class="settings-section destinations">
+        <h2>默认下载文件夹</h2>
+        ${sources.map(([id, name, symbol]) => `<div class="setting-row">
+          <span class="destination-provider"><span class="service-symbol">${icon(symbol)}</span>${name}</span>
+          <select aria-label="${name} 下载文件夹" data-destination="${id}"></select>
+        </div>`).join("")}
+      </section><form class="service-form"><div class="service-heading"><span class="service-symbol">${icon("search")}</span><div><h2>Z-Library</h2></div></div><fieldset><legend class="visually-hidden">书源账号</legend>
         <label class="service-field">账号邮箱<input name="email" type="email" required maxlength="320" autocomplete="username" value="${escapeHTML(config.email)}"></label>
         <label class="service-field">密码<input name="password" type="password" maxlength="4096" autocomplete="new-password" placeholder="${config.hasPassword ? "已保存，留空保持现有密码" : "填写账号密码"}"></label>
         <div class="service-actions"><button class="primary-button" type="submit">保存设置</button><button class="secondary-button" type="button" data-test ${config.hasPassword ? "" : "disabled"}>测试连接</button><a href="#/source">去找书</a></div></fieldset><p class="service-result" data-result role="status" aria-live="polite"></p></form>
         <div class="source-component" ${config.installed ? "hidden" : ""}><p data-component-state>搜索组件未安装</p><button class="secondary-button" data-install ${config.installed ? "hidden" : ""}>安装组件</button></div>`;
+      updateFolders(config.folders || [], config.downloadFolders);
+      panel.querySelector(".destinations").onchange = changeFolder;
       const form = panel.querySelector("form"),
         result = panel.querySelector("[data-result]");
       const message = (text, kind = "") => {
@@ -98,5 +135,5 @@ export function createBookSourceSettings({ api, post, toast }) {
       loading = false;
     }
   }
-  return { show };
+  return { show, updateFolders };
 }

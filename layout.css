@@ -906,7 +906,7 @@ kbd {
 }
 .settings-card,
 .service-form,
-#global-settings .settings-section {
+:is(#global-settings, #settings-source) .settings-section {
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
@@ -1089,24 +1089,24 @@ kbd {
   letter-spacing: 1px;
   margin: 0 0 20px;
 }
-#global-settings .settings-section {
+:is(#global-settings, #settings-source) .settings-section {
   padding: 13px var(--settings-padding) 8px;
   margin-bottom: 14px;
 }
-#global-settings .settings-section h2 {
+:is(#global-settings, #settings-source) .settings-section h2 {
   margin: 0 0 5px;
   font-size: 15px;
   font-weight: 600;
   letter-spacing: normal;
   color: var(--ink);
 }
-#global-settings :is(.setting-row, .setting-range) {
+:is(#global-settings, #settings-source) :is(.setting-row, .setting-range) {
   margin: 0;
   padding-block: 9px;
   min-height: 54px;
   font-size: 13px;
 }
-#global-settings :is(.setting-row, .setting-range) + :is(.setting-row, .setting-range) {
+:is(#global-settings, #settings-source) :is(.setting-row, .setting-range) + :is(.setting-row, .setting-range) {
   border-top: 1px solid var(--line);
 }
 #global-settings .theme-choices, #global-settings .density-choices { padding-block: 10px; }
@@ -4915,9 +4915,9 @@ body[data-theme="night"] :is(.continue-card,.library-empty)::before { filter:bri
 .book-progress { height:3px; }
 .settings-groups { gap:clamp(16px,3vw,36px); }
 .settings-section, .settings-card, .type-sample { border-radius:16px; box-shadow:0 3px 12px #15294c04; }
-#global-settings .settings-section { padding-block:18px 10px; margin-bottom:18px; }
-#global-settings .settings-section h2 { margin-bottom:10px; font:650 17px/1.45 var(--display); }
-#global-settings :is(.setting-row, .setting-range) { font-size:14px; }
+:is(#global-settings, #settings-source) .settings-section { padding-block:18px 10px; margin-bottom:18px; }
+:is(#global-settings, #settings-source) .settings-section h2 { margin-bottom:10px; font:650 17px/1.45 var(--display); }
+:is(#global-settings, #settings-source) :is(.setting-row, .setting-range) { font-size:14px; }
 .theme-choices button { gap:10px; font-size:12px; }
 .theme-choices button[aria-pressed="true"] { color:var(--accent); }
 .type-sample { box-shadow:3px 4px var(--paper),4px 5px var(--line),0 12px 26px -12px #17274926; }
@@ -5275,4 +5275,67 @@ body[data-comparison="open"] :is(.reader-sky,.reader-shores) { display:none; }
 }
 .reader-aside:has(.toc-edit:not([hidden])) .lake-viaduct {
   mask-image:linear-gradient(transparent,#000 29% 73%,transparent);
+}
+
+/* Papers and download destinations */
+.paper-filters { display:flex; align-items:center; flex-wrap:wrap; gap:10px; margin:22px 0 0; }
+.paper-filters .source-choice:last-child { margin-left:auto; }
+[data-provider="arxiv"] .source-results-heading:not([data-error]) {
+  background:none; padding:0; margin:16px 0 0; font-variant-numeric:tabular-nums;
+}
+.paper-plate {
+  display:block; flex:none; height:auto; aspect-ratio:1; width:94px; border-radius:12px; background:#254777; color:#a5dafa; --dot:#ffb774;
+}
+.paper-plate[data-tone="1"] { background:#e1ece1; color:#26615d; --dot:#d87046; }
+.paper-plate[data-tone="2"] { background:#f6e3c9; color:#a64d32; --dot:#264d64; }
+.paper-plate[data-tone="3"] { background:#403e6b; color:#ddd2ff; --dot:#ffce88; }
+.paper-plate[data-tone="4"] { background:#d7e6f1; color:#2a548b; --dot:#e77246; }
+body[data-theme="night"] .paper-plate { filter:brightness(.79); }
+.paper-row { padding:22px 14px; }
+.paper-row > svg:last-child { width:17px; height:17px; flex:none; color:var(--secondary); }
+.paper-facts {
+  display:flex; align-items:center; flex-wrap:wrap; gap:6px 15px;
+  color:var(--secondary); font:12px/1.5 ui-monospace,Menlo,monospace; overflow-wrap:anywhere;
+}
+.paper-facts > span:not(:last-child) {
+  background:var(--soft); color:var(--accent); padding:2px 7px; border-radius:5px; font-weight:600;
+}
+.paper-facts a { color:var(--accent); }
+.paper-facts a:hover { text-decoration:underline; }
+.paper-row strong { margin-top:7px; font:600 clamp(18px,1.65vw,22px)/1.32 Georgia,var(--display); }
+.paper-row small { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; line-height:1.5; }
+.paper-hero { grid-template-columns:148px minmax(0,1fr); }
+.paper-hero .paper-plate { width:100%; border-radius:16px; }
+.paper-hero .paper-facts { margin-bottom:12px; }
+.paper-hero .paper-facts > span { background:var(--surface); }
+.paper-hero .source-author { overflow-wrap:anywhere; }
+.paper-hero h1 { font-family:Georgia,var(--display); line-height:1.22; }
+.paper-body .source-description { border:0; padding:32px 4px; }
+.paper-body .source-description p { max-width:78ch; overflow-wrap:anywhere; }
+.destination-provider { display:inline-flex; gap:12px; align-items:center; }
+.destination-provider .service-symbol { width:32px; height:32px; border-radius:9px; }
+.destination-provider svg { width:18px; height:18px; }
+.destinations .setting-row:nth-of-type(2) .service-symbol { color:var(--signal); background:color-mix(in srgb,var(--signal) 11%,transparent); }
+.destinations .setting-row:nth-of-type(3) .service-symbol { color:var(--secondary); background:var(--rail); }
+.destinations .setting-row .dropdown { width:min(48%,280px); }
+@container discovery (max-width:470px) {
+  .paper-filters { gap:4px; }
+  .paper-filters .dropdown .dropdown-trigger { padding-inline:7px; gap:4px; font-size:12px; }
+  .source-combo .source-query svg { display:none; }
+}
+@media (max-width:850px) {
+  .paper-hero { display:block; }
+  .paper-hero .paper-plate { float:right; width:66px; margin:0 0 10px 12px; border-radius:8px; }
+  .paper-row { padding:18px 2px; gap:14px; }
+  .paper-row .paper-plate { width:70px; }
+  .paper-row > svg:last-child { display:none; }
+}
+@media (max-width:600px) {
+  .paper-row { align-items:start; }
+  .paper-row .paper-plate { width:46px; border-radius:7px; }
+  .paper-facts { font-size:11px; column-gap:8px; }
+  .paper-row .paper-facts > span:last-child { display:none; }
+  .paper-hero .source-author { font-size:14px; margin:12px 0; }
+  .paper-hero .source-acquire { gap:12px; }
+  .paper-hero .source-acquire .primary-button { padding-inline:14px; }
 }

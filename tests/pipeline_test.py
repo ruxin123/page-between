@@ -408,6 +408,7 @@ class SharedState(unittest.TestCase):
                         self.assertEqual(response.status, 200)
                         self.assertTrue(result["book"]["parseEnabled"])
                     self.assertTrue(result["duplicate"])
+                    self.assertFalse(server.library().get("folders"))
                     self.assertEqual(importer.call_count, 1)
                     self.assertEqual(len(result["book"]["chapters"]), 2)
                     content = book_import.path_for(result["book"]["contentUrl"])

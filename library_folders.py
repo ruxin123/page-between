@@ -28,11 +28,49 @@ def folder_name(value):
     return value
 
 
+DEFAULTS = {"zlibrary": "书籍", "fanqie": "小说", "arxiv": "论文"}
+
+
+def initialize(collection):
+    """Seed missing sources once. An empty destination is an explicit choice."""
+    folders = collection.setdefault("folders", [])
+    mapping = collection.setdefault("downloadFolders", {})
+    changed = False
+    for source, name in DEFAULTS.items():
+        if source in mapping:
+            continue
+        folder = next((item for item in folders if item["name"] == name), None)
+        if not folder and len(folders) < 1000:
+            folder = {"id": uuid.uuid4().hex, "name": name, "books": []}
+            folders.append(folder)
+        mapping[source] = folder["id"] if folder else ""
+        changed = True
+    return changed
+
+
+def add_download(collection, book, source):
+    # Called under the catalogue lock, only on first publication.
+    initialize(collection)
+    collection["books"].append(book)
+    target = collection["downloadFolders"][source]
+    for folder in collection["folders"]:
+        if folder["id"] == target:
+            folder["books"].append(book["id"])
+            break
+
+
 def change(collection, payload):
     folders = collection.setdefault("folders", [])
     operation = payload.get("operation")
     folder = next((item for item in folders if item["id"] == payload.get("id")), None)
-    if operation in {"create", "rename"}:
+    if operation == "downloadFolder":
+        source = payload.get("provider")
+        if not isinstance(source, str) or source not in DEFAULTS:
+            raise ValueError("书源无效。")
+        if not folder and payload.get("id") != "":
+            raise ValueError("找不到这个文件夹。")
+        collection.setdefault("downloadFolders", {})[source] = payload["id"]
+    elif operation in {"create", "rename"}:
         name = folder_name(payload.get("name"))
         if any((operation == "create" or item is not folder) and item["name"].casefold() == name.casefold() for item in folders):
             raise ValueError("已有同名文件夹。")
@@ -46,6 +84,9 @@ def change(collection, payload):
     elif operation == "remove":
         if not folder: raise ValueError("找不到这个文件夹。")
         folders.remove(folder)
+        for source, target in collection.get("downloadFolders", {}).items():
+            if target == folder["id"]:
+                collection["downloadFolders"][source] = ""
     elif operation == "assign":
         book = payload.get("book")
         if not any(item["id"] == book and not item.get("deletedAt") for item in collection["books"]):

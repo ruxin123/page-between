@@ -311,7 +311,51 @@ const boathouse = `
   <rect width="300" y="108" height="292" fill="url(#lake-print)" opacity=".44"/>`;
 
 
+// A lakeside observatory with a copper slit dome and a constellation overhead.
+const observatory = `
+  <rect width="680" height="210" fill="url(#lake-dusk)"/>
+  ${marks(102, 321, random => disc(180 + random(500), random(113), .4 + random(10) / 10, "glint", .72))}
+  <g stroke-dasharray="3 4">
+    ${stroke("M248 123Q411 -22 667 15M421 107Q560 12 724 38", "sun", .85, .56)}
+  </g>
+  ${stroke("M346 49L383 34L400 56L439 47L456 67", "glint", .9, .64)}
+  ${[[346,49],[383,34],[400,56],[439,47],[456,67],[623,37],[290,71]].map(([x,y]) =>
+    `<g transform="translate(${x} ${y})">${paint("M0-5L1-1L4 0L1 1L0 5L-1 1L-4 0L-1-1Z", "sun")}</g>`).join("")}
+  ${disc(479,33,23,"glint",.09)}
+  ${disc(479,33,17,"glint",.13)}
+  ${paint("M487 21A14 14 0 1 0 492 40A13 13 0 0 1 487 21", "sun")}
+  ${paint("M70 142L210 84L275 106L311 87L361 111L379 103L393 108L439 82L451 86L470 77L525 111L592 86L635 95L680 66V166H70Z","far",.8)}
+  ${paint("M210 147L293 103L359 136L404 108L431 123L497 97L540 128L643 94L680 70V161H210Z","middle")}
+  ${paint("M182 156L266 123L350 148L370 136L397 143L457 125L517 143L680 93V163H182Z","ridge",.75)}
+  <rect y="153" width="680" height="57" fill="url(#lake-water)"/>
+  ${water(170,153,510,57,185,"glint",.54)}
+  ${water(331,158,349,52,91,"middle",.48)}
+  ${water(448,153,59,54,48,"sun",.87)}
+  ${paint("M417 168L479 146L509 134L581 128L620 113L680 94V178Z","ridge")}
+  ${pines(585,138,95,42,60,"ridge",-.39)}
+  <g transform="translate(546 102)">
+    ${paint("M-32 0A32 32 0 0 1 32 0V36H-32Z","porcelain")}
+    ${paint("M0 -32A32 32 0 0 1 32 0V36H9V0Q12 -20 0 -32Z","fold")}
+    ${stroke("M0 -32Q-18 -22 -19 0M0 -32Q23 -27 23 0M-33 5H32","ridge",1.4,.68)}
+    ${paint("M-4 -33Q-17 -18 -14 0H-2Q-7 -16 1 -33Z","deep")}
+    <g transform="translate(-9 -14) rotate(32)">
+      ${paint("M-40 -6H1V6H-40Z","deep")}
+      ${paint("M-38 -4H-8V2H-38Z","porcelain")}
+      ${paint("M-44 -8H-37V8H-44ZM-17 -6h4V6h-4Z","signal")}
+    </g>
+    ${paint("M-35 -2H35V2H-35ZM-24 12h5v10h-5ZM-11 12h5v10h-5ZM2 12h5v10H2ZM15 12h5v10h-5ZM-33 29H34V38H-33Z","deep")}
+    ${paint("M-59 19H-31V35H-59ZM30 11H61V32H30Z","porcelain")}
+    ${paint("M-64 20L-57 12H-31V20ZM29 14V6H60L67 14Z","signal")}
+    ${paint("M-54 24h5v7h-5ZM-44 24h5v7h-5ZM38 18h6v8h-6ZM50 18h5v8h-5Z","ridge")}
+  </g>
+  ${paint("M432 177L465 162L488 142L506 134L569 130L606 119L637 120L680 104V210H589L613 201L569 194L545 183Z","deep")}
+  ${pines(609,136,71,52,49,"deep",-.28)}
+  ${pines(463,166,38,28,15,"deep",-.42)}
+  ${stroke("M500 144H540L523 152H555L531 161H559L542 170H583L551 182","middle",2,.85)}
+`;
+
 const lakes = {
+  observatory: [680, 210, observatory],
   skyway: [240, 40, skyway],
   crossing: [260, 24, crossing],
   viaduct: [280, 165, viaduct],
@@ -349,6 +393,7 @@ export function mountLake(doc) {
       ${gradient("sky", "sky", "horizon")}
       ${gradient("air", "horizon", "horizon", true)}
       ${gradient("water", "haze", "middle")}
+      ${gradient("dusk", "deep", "horizon")}
       ${gradient("shallows", "haze", "rail")}
       <linearGradient id="lake-beam"><stop stop-color="#fff6c9" stop-opacity="0"/><stop offset="1" stop-color="#ffe397"/></linearGradient>
       ${Object.entries(lakes).map(([name, [, , drawing]]) => `<g id="scene-${name}">${drawing}</g>`).join("")}

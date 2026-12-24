@@ -165,6 +165,9 @@ def verify(app, epubcheck=None, samples=()):
                 )
             library = json.loads(request("/api/library")[2])
             assert len(library["books"]) == 5
+            destinations = json.loads(request("/api/book-source/settings")[2])
+            assert [f["name"] for f in destinations["folders"]] == ["书籍", "小说", "论文"]
+            assert destinations["downloadFolders"]["arxiv"] == destinations["folders"][2]["id"]
             def folder_change(payload):
                 return json.loads(request("/api/folders", json.dumps(payload).encode(), content_type="application/json")[2])["folders"]
             folder_id = folder_change({"operation":"create", "name":"原创分类"})[-1]["id"]
@@ -178,6 +181,7 @@ def verify(app, epubcheck=None, samples=()):
                 "/ui/lake.mjs",
                 "/assets/paper-boat.png",
                 "/ui/book-source.mjs",
+                "/ui/papers.mjs",
                 "/ui/navigation.mjs",
                 "/ui/ocr-layer.mjs",
                 "/assets/fonts/han-serif.otf",
@@ -186,9 +190,11 @@ def verify(app, epubcheck=None, samples=()):
             ):
                 assert request(path)[0] == 200
             text = "第一章 开始\n正文包含中文、English 和 😀。\n第二章 继续\n第二段正文。".encode()
-            book = json.loads(request("/api/import?name=sample.txt&parse=1", text)[2])[
+            book = json.loads(request("/api/import?name=sample.txt&parse=1&provider=zlibrary", text)[2])[
                 "book"
             ]
+            folders = json.loads(request("/api/library")[2])["folders"]
+            assert book["id"] in next(f for f in folders if f["name"] == "书籍")["books"]
             assert len(book["chapters"]) == 2
             assert "😀" in json.loads(request(book["contentUrl"])[2])[0]["body"]
             for _ in range(100):

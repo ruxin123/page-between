@@ -195,6 +195,10 @@ def validate(root):
         raise ValueError("备份中的书籍标识无效或重复。")
     import library_folders
     library_folders.validate(collection.get("folders", []), set(books))
+    destinations = collection.get("downloadFolders", {})
+    folder_ids = {folder["id"] for folder in collection.get("folders", [])} | {""}
+    if not isinstance(destinations, dict) or any(not isinstance(v, str) or v not in folder_ids for v in destinations.values()):
+        raise ValueError("下载文件夹无效。")
     if not isinstance(collection.get("jobs", []), list):
         raise ValueError("备份中的任务记录无效。")
     for job in collection.get("jobs", []):

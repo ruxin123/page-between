@@ -174,6 +174,8 @@ class ReaderDownload(unittest.TestCase):
                         self.assertEqual(task["book"]["readable"], 1)
                         preview, = server.library()["books"]
                         self.assertEqual(preview["id"], task["book"]["id"])
+                        novels = next(f for f in server.library()["folders"] if f["name"] == "小说")
+                        self.assertEqual(novels["books"], [preview["id"]])
                         self.assertEqual(preview["sourcePending"], 3)
                         self.assertEqual(len(preview["chapters"]), 1)
                         first_url = preview["chapters"][0]["url"]

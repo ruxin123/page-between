@@ -312,7 +312,10 @@ const folderView = createFolders({
   post,
   toast,
   changed(nextFolders) {
-    if (nextFolders) folders = nextFolders;
+    if (nextFolders) {
+      folders = nextFolders;
+      bookSourceSettings.updateFolders(folders);
+    }
     renderLibrary();
   },
 });

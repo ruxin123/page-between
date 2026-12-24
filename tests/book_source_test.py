@@ -120,6 +120,7 @@ class BookSource(unittest.TestCase):
                     self.assertFalse((source.DOWNLOADS/task["id"]).exists())
                 self.assertEqual(importer.call_count, 1)
                 self.assertEqual(len(collection["books"]), 1)
+                self.assertEqual(next(f for f in collection["folders"] if f["name"] == "书籍")["books"], ["original"])
 
     def test_search_uses_zlibrary_and_cursor_is_exclusive(self):
         with patch.object(source.CLIENT, "call", return_value={"rows":[]}) as call:

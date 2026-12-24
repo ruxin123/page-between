@@ -13,6 +13,7 @@ from pathlib import Path
 
 import service_settings
 import fanqie_source
+import arxiv_source
 from paths import CACHE
 from storage import load, save
 
@@ -207,6 +208,10 @@ atexit.register(CLIENT.close)
 
 def call(payload):
     operation = payload.get("operation")
+    if operation == "search" and payload.get("provider") == "arxiv":
+        return arxiv_source.search(payload.get("query", ""), payload.get("cursor"),
+                                   payload.get("field", "all"), payload.get("category", ""),
+                                   payload.get("sort", "relevance"))
     if operation == "search" and payload.get("provider") == "fanqie":
         return fanqie_source.search(bounded(payload.get("query"), 500), payload.get("cursor"))
     if operation == "facts" and payload.get("provider") == "fanqie":
@@ -236,6 +241,8 @@ def call(payload):
         return CLIENT.call("search", args)
     if operation == "details":
         ref = bounded(payload.get("ref"), 1024)
+        if ref.startswith(arxiv_source.PREFIX):
+            return arxiv_source.details(ref)
         if ref.startswith(fanqie_source.PREFIX):
             return fanqie_source.rated_details(ref)
         return CLIENT.call("get_book", {"ref": ref})
@@ -255,6 +262,8 @@ def bounded(value, limit):
 
 def acquire(ref, destination, *, progress=None, checkpoint=None, previous=None):
     from book_import import SUPPORTED
+    if ref.startswith(arxiv_source.PREFIX):
+        return arxiv_source.acquire(ref, destination, checkpoint)
     if ref.startswith(fanqie_source.PREFIX):
         return fanqie_source.acquire(ref, destination, progress or (lambda _done, _total: None), checkpoint=checkpoint, previous=previous)
     detail = CLIENT.call("get_book", {"ref": bounded(ref, 1024)})

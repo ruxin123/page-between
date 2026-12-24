@@ -233,10 +233,16 @@ python scripts/package_release.py
 
 App 输出目录为 `~/Library/Caches/Page Between/build/`。发布脚本仅打包普通版，并生成安装包、校验值和版本清单。演示模式仅供内部截图与开发验证，不对外提供安装包。历史安装包、对应源码标签与逐版说明统一保存在 [GitHub Releases](https://github.com/ruxin123/page-between/releases)，日常使用直接下载安装包即可。
 
+## 开源许可
+
+页间原创源码采用 [MIT 许可证](LICENSE)。复制或分发时请保留版权和许可声明。第三方代码、字体和其他资源保留各自的授权。
+
+macOS 版直接集成了 `mobi`，含该模块的组合程序按 [GNU GPL v3](docs/licenses/GPL-3.0.txt) 分发。Pandoc 作为独立命令行工具随包提供。各组件的许可、署名和源码获取方式见[第三方声明](THIRD_PARTY_NOTICES.md)。[0.5.38 的源码与许可附件](https://github.com/ruxin123/page-between/releases/tag/v0.5.38)与安装包在同一页面。
+
 ## 更多资料
 
 [完整功能说明](docs/FEATURES.md) · [架构与数据流](docs/ARCHITECTURE.md) · [字体清单](FONTS.md) · [第三方资源与许可证](THIRD_PARTY_NOTICES.md)
 
-产品与代码评审资料、[评审沟通记录](docs/REVIEW_DIALOGUE.md) 和 [开发验证记录](QA.md) 单独维护。项目尚未指定项目级开源许可证，第三方资源遵循各自许可证。
+产品与代码评审资料、[评审沟通记录](docs/REVIEW_DIALOGUE.md) 和 [开发验证记录](QA.md) 单独维护。
 
 设备间迁移：Mac 在「设置 → 数据」，iPhone 在「书库 → 更多」导出或导入迁移包。可转移书籍、进度、排版和页边记录；重复导入会补齐缺少的记录。[格式与合并规则](docs/TRANSFER.md)。

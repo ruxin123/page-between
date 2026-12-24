@@ -8,6 +8,12 @@
 | --- | --- | --- |
 | ![iPhone 书库](../docs/screenshots/iphone-library.png) | ![iPhone 阅读](../docs/screenshots/iphone-reader.png) | ![iPhone 答疑](../docs/screenshots/iphone-assistant.png) |
 
+## 开源许可
+
+iPhone 客户端的原创源码采用 [MIT](../LICENSE)。Readium 和其他 Swift 依赖的许可见[随包声明](PageBetween/ThirdPartyLicenses)，排版脚本与字体见 [Web 资源](PageBetween/Web/vendor)。iPhone 客户端不集成 macOS 使用的 Python `mobi` 模块。
+
+This product includes software developed by the "Marcin Krzyzanowski" (http://krzyzanowskim.com/).
+
 ## 功能
 
 - 书库支持原书封面、搜索、常读、文件导入、最近删除和恢复，相同文件按内容去重。已有阅读进度时，可从顶部的纸船卡片继续阅读。

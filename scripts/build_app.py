@@ -227,30 +227,7 @@ def build(demo=False):
             "CFBundleURLSchemes": ["yejian"],
         }]
     (contents / "Info.plist").write_bytes(plistlib.dumps(info))
-    notices = contents / "Resources/Notices"
-    notices.mkdir()
-    for name in ("THIRD_PARTY_NOTICES.md", "FONTS.md"):
-        shutil.copyfile(ROOT / name, notices / name)
-    (notices / "vendor").mkdir()
-    shutil.copyfile(ROOT / "vendor/fanqie-LICENSE.txt", notices / "vendor/fanqie-LICENSE.txt")
-    licenses = []
-    for distribution in importlib.metadata.distributions():
-        for file in distribution.files or []:
-            if ".dist-info/" in str(file) and any(
-                part.lower() in {"licenses", "license", "licence", "copying"}
-                for part in Path(file).parts
-            ):
-                path = distribution.locate_file(file)
-                if path.is_file():
-                    target = notices / "python" / str(file)
-                    target.parent.mkdir(parents=True, exist_ok=True)
-                    shutil.copyfile(path, target)
-        licenses.append(
-            {"name": distribution.metadata["Name"], "version": distribution.version}
-        )
-    (notices / "python-packages.json").write_text(
-        json.dumps(licenses, indent=2), encoding="utf-8"
-    )
+    collect_notices(contents / "Resources/Notices", tools)
     run(["codesign", "--force", "--deep", "--sign", "-", destination])
     run(["codesign", "--verify", "--deep", "--strict", destination])
     for name in ("dist", "work", "spec", "resources", "native", "App.iconset"):
@@ -266,6 +243,62 @@ def build(demo=False):
     )
     return destination
 
+
+def collect_notices(notices, tools):
+    """Keep terms from the installed distributions alongside the executable."""
+    notices.mkdir(parents=True, exist_ok=True)
+    for name in ("LICENSE", "THIRD_PARTY_NOTICES.md", "FONTS.md",
+                 "docs/licenses/GPL-3.0.txt", "vendor/fanqie-LICENSE.txt"):
+        (notices / name).parent.mkdir(exist_ok=True, parents=True)
+        shutil.copyfile(ROOT / name, notices / name)
+
+    native = notices / "native"
+    native.mkdir(exist_ok=True)
+    shutil.copyfile(Path(ssl.__file__).with_name("LICENSE.txt"), native / "Python-LICENSE.txt")
+    for name in ("node", "pandoc", "tesseract"):
+        prefix = Path(tools[name]).resolve().parents[1]
+        # NVM and Homebrew install notices in the package root.
+        for file in ("LICENSE", "COPYRIGHT", "COPYING.md", "AUTHORS", "AUTHORS.md"):
+            if (prefix / file).is_file():
+                shutil.copyfile(prefix / file, native / f"{name}-{file}")
+
+    # The Homebrew OCR and Python dependencies are outside Python's wheel metadata.
+    brew = shutil.which("brew")
+    if brew:
+        opt = Path(brew).parents[1] / "opt"
+        for package in ("libarchive", "libb2", "giflib", "jpeg-turbo", "libpng",
+                        "libtiff", "webp", "openjpeg", "zstd", "xz", "openssl@3", "mpdecimal"):
+            for file in ("LICENSE", "LICENSE.md", "LICENSE.txt", "COPYING", "COPYING.0BSD",
+                         "COPYRIGHT.txt", "share/doc/libjpeg-turbo/README.ijg"):
+                path = opt / package / file
+                if path.is_file():
+                    shutil.copyfile(path, native / f"{package}-{path.name}")
+        for package, header in (("leptonica", "leptonica/allheaders.h"), ("lz4", "lz4.h")):
+            path = opt / package / "include" / header
+            if path.is_file():
+                notice, end, _ = path.read_text().partition("*/")
+                if end:
+                    (native / f"{package}-LICENSE").write_text(notice + end + "\n")
+
+    licenses = []
+    for distribution in importlib.metadata.distributions():
+        for file in distribution.files or []:
+            if ".dist-info/" in str(file) and any(
+                part.lower() in {"licenses", "license", "licence", "copying", "notice"}
+                for part in Path(file).parts
+            ):
+                path = distribution.locate_file(file)
+                if path.is_file():
+                    target = notices / "python" / str(file)
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(path, target)
+        licenses.append(
+            {"name": distribution.metadata["Name"], "version": distribution.version,
+             "source": f"https://pypi.org/project/{distribution.name}/{distribution.version}/#files"}
+        )
+    (notices / "python-packages.json").write_text(
+        json.dumps(licenses, indent=2), encoding="utf-8"
+    )
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)

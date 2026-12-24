@@ -648,6 +648,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     bookSource?.show()
   }
 
+  @objc func showLicenses() {
+    if let notices = Bundle.main.resourceURL?.appendingPathComponent("Notices") {
+      NSWorkspace.shared.open(notices)
+    }
+  }
+
   func buildMenu() {
     let menu = NSMenu()
     let app = NSMenu()
@@ -673,6 +679,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     app.addItem(
       withTitle: "关于页间", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)),
       keyEquivalent: "")
+    action(app, "开源许可…", #selector(showLicenses))
     app.addItem(.separator())
     action(app, "设置…", #selector(openSettings), ",")
     app.addItem(.separator())

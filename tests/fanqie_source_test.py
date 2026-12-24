@@ -452,10 +452,10 @@ class FanqieSource(unittest.TestCase):
             self.assertEqual(response["next_cursor"], "10")
             self.assertEqual(fetch.call_args.args[1]["q"], "旧书名")
 
-    def test_discover_defaults_to_the_reading_rank(self):
+    def test_discover_defaults_to_recommendations(self):
         with patch.object(source, "discover") as discover:
             book_source.call({"operation": "discover", "provider": "fanqie"})
-            discover.assert_called_once_with("1", "", "2", 0)
+            discover.assert_called_once_with("1", "", "recommend", 0)
 
     def test_rank_rotation_paginates_within_the_selected_category_and_wraps(self):
         def state(path, *, rank, params):
@@ -601,3 +601,66 @@ class FanqieSource(unittest.TestCase):
                 path.read_bytes(),
                 source.acquire(REF, root / "second", progress).read_bytes(),
             )
+
+
+class FanqieDiscussion(unittest.TestCase):
+    def test_mall_charts_preserve_upstream_order_and_audience(self):
+        books = [{"book_id": str(int(BOOK_ID) + rank), "book_name": "作品 " + str(rank),
+                  "read_cnt_text": "13万人在读", "score": "9.3", "creation_status": "0",
+                  "thumb_url": "https://p3-reading-sign.fqnovelpic.com/example.jpg"} for rank in range(30)]
+        for key, sub in [("recommend", 0), ("finished", 1)]:
+            data = {"cell_view": {"cell_data": [{"cell_name": source.MALL_BOARDS[key], "book_data": books}]}}
+            with patch.object(source, "api_data", return_value=data) as get:
+                result = source.discover("1", "", key)
+                self.assertEqual(get.call_args.args[1]["cell_sub_id"], sub)
+                self.assertEqual(result["rows"][-1]["rank"], 30)
+                self.assertEqual(result["rows"][0]["audience"], "13万人在读")
+                self.assertEqual(result["rows"][1]["title"], "作品 1")
+                self.assertFalse(result["rows"][1]["serial"])
+                self.assertIsNone(result["next_offset"])
+        with patch.object(source, "fetch") as get:
+            get.return_value.json.return_value = {"book_list": books}
+            self.assertEqual(source.discover("1", "", "peak")["rows"][0]["ref"], REF)
+        with patch.object(source, "api_data", return_value=data), self.assertRaises(ValueError):
+            source.discover("1", "", "recommend")
+
+    def test_discussion_normalizes_chapter_and_paragraph_responses(self):
+        chapter = CHAPTERS[0]["itemId"]
+        base = {"group_id": chapter, "book_id": BOOK_ID, "comment_id": "123",
+                "text": "看到了", "user_info": {"user_name": "读者", "user_id": "private"},
+                "detail_reply_list": [{"text": "回复"}], "digg_count": 21, "reply_count": 1,
+                "image_url": ["https://p3-reading-sign.fqnovelpic.com/one~small.jpeg",
+                              "https://p6-reading-sign.fqnovelpic.com/one~large.jpeg",
+                              "https://example.invalid/image.jpeg"]}
+        payload = {"operation": "comments", "provider": "fanqie", "ref": REF, "chapter": chapter}
+        page = {"comments": [base, dict(base, comment_pos={"start_para_index": 1}),
+                             dict(base, group_id=BOOK_ID), dict(base, book_id=chapter)],
+                "count": 2301, "has_more": True, "next_offset": 12, "para_src_content": "示例段落"}
+        with patch.object(source, "api_data", return_value=page) as get:
+            summary = book_source.call({**payload, "paragraph": 0, "summary": True})
+            self.assertEqual(get.call_args.args[1]["count"], 1)
+            self.assertEqual(summary, {"rows": [], "quote": "示例段落", "count": 2301, "next": None})
+            result = book_source.call({**payload, "paragraph": 0})
+            self.assertEqual(get.call_args.args[1]["para_index"], 0)
+            self.assertEqual(result["next"], 12)
+            row, = result["rows"]
+            self.assertEqual(row["likes"], 21)
+            self.assertEqual(row["replies"][0]["text"], "回复")
+            self.assertNotIn("private", str(result))
+            self.assertEqual(row["images"], [base["image_url"][0]])
+        with patch.object(source, "api_data", return_value={"comment_cnt": 3, "comment": [base]}) as get:
+            result = book_source.call({**payload, "offset": 12})
+            self.assertNotIn("para_index", get.call_args.args[1])
+            self.assertEqual(get.call_args.args[1]["offset"], 12)
+            self.assertEqual(result["count"], 3)
+            self.assertIsNone(result["next"])
+
+    def test_bad_positions_and_unavailable_data(self):
+        payload = {"ref": REF, "chapter": CHAPTERS[0]["itemId"]}
+        with patch.object(source, "api_data", return_value={}) as get:
+            for bad in [{"ref": "x"}, {"chapter": "../"}, {"paragraph": -1}, {"paragraph": True}, {"offset": -1}]:
+                with self.assertRaises(ValueError):
+                    source.comments(**{**payload, **bad})
+            get.assert_not_called()
+            with self.assertRaisesRegex(ValueError, "暂时无法"):
+                source.comments(**payload)

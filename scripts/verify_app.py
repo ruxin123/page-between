@@ -182,6 +182,7 @@ def verify(app, epubcheck=None, samples=()):
                 "/assets/paper-boat.png",
                 "/ui/book-source.mjs",
                 "/ui/papers.mjs",
+                "/ui/fanqie-comments.mjs",
                 "/ui/navigation.mjs",
                 "/ui/ocr-layer.mjs",
                 "/assets/fonts/han-serif.otf",

@@ -13,6 +13,16 @@ const ratingBadge = value => value ? `<span class="source-rating" aria-label="�
 const novelFacts = row => ratingBadge(row.rating) + [wordsLabel(row.words), serialLabel(row.serial)]
   .filter(Boolean).map(value => `<span class="source-fact">${esc(value)}</span>`).join("");
 
+const boards = [["recommend", "推荐榜"], ["finished", "完本榜"], ["peak", "巅峰榜"], ["1", "新书榜"], ["2", "阅读榜"]];
+const rankEntry = (row, index) => `<button class="source-result ranked-book" data-index="${index}">
+  <span class="rank-number" aria-label="第 ${row.rank} 名">${String(row.rank).padStart(2, "0")}</span>
+  ${sourceCover(row)}
+  <span class="rank-copy"><strong>${esc(row.title)}</strong>
+    <small>${esc([row.author, row.category].filter(Boolean).join(" · "))}</small>
+    <small data-novel-facts>${ratingBadge(row.rating)}${esc(row.audience || wordsLabel(row.words))}</small>
+  </span>
+</button>`;
+
 const choice = (attributes, options) => `<div class="source-choice"><select ${attributes}>${options}</select></div>`;
 
 function metadataText(value) {
@@ -49,9 +59,14 @@ export function createBookSource({ api, post, refresh }) {
       </div></details>
     </form>
     <div data-discovery class="source-discovery" hidden>
-      <div class="source-discovery-title"><h2>推荐阅读</h2><button type="button" data-rank-next class="source-refresh" hidden>${icon("refresh")}<span>换一批</span></button></div>
+      <div class="source-discovery-title">
+        <div class="novel-boards" role="group" aria-label="榜单">
+          ${boards.map(([key, title]) => `<button type="button" data-board="${key}">${title}</button>`).join("")}
+        </div>
+        <button type="button" data-rank-expand class="source-refresh" hidden></button>
+        <button type="button" data-rank-next class="source-refresh" hidden>${icon("refresh")}<span>换一批</span></button>
+      </div>
       <div class="filter-chips source-rank-controls" role="group" aria-label="推荐筛选">
-        ${choice('data-rank-board aria-label="榜单"', '<option value="2">阅读榜</option><option value="1">新书榜</option>')}
         ${choice('data-rank-group aria-label="频道"', '<option value="1">男生频道</option><option value="0">女生频道</option>')}
         ${choice('data-rank-category aria-label="题材"', '<option value="">全部题材</option>')}
       </div>
@@ -85,7 +100,23 @@ export function createBookSource({ api, post, refresh }) {
   const moreButton = $("[data-more]");
   const rankNext = $("[data-rank-next]");
   const results = $("[data-results]");
-  let nextRankOffset;
+  const expand = $("[data-rank-expand]");
+  let nextRankOffset, board = "recommend", expanded = false;
+  const isMall = () => !["1", "2"].includes(board);
+  function showRanks() {
+    expand.hidden = rows.length <= 8 || !isMall();
+    expand.setAttribute("aria-expanded", String(expanded));
+    expand.innerHTML = (expanded ? "收起榜单" : "完整榜单") + icon(expanded ? "down" : "forward");
+    results.style.setProperty("--rank-rows", Math.ceil((expanded ? rows.length : Math.min(rows.length, 8)) / 2));
+    [...results.children].forEach((item, i) => { item.hidden = !expanded && i >= 8; });
+  }
+  expand.onclick = () => { expanded = !expanded; showRanks(); };
+  for (const button of page.querySelectorAll("[data-board]")) {
+    button.onclick = () => {
+      board = button.dataset.board;
+      discover();
+    };
+  }
   let cursor, submittedQuery, revision = 0, detailRevision = 0, rows = [], selected, listScroll = 0, browsing = false;
   const isArxiv = () => searchForm.elements.provider.value === "arxiv";
   const isFanqie = () => searchForm.elements.provider.value === "fanqie";
@@ -206,18 +237,22 @@ export function createBookSource({ api, post, refresh }) {
     if (sourceWeb) sourceWeb.hidden = !failed || searchForm.elements.provider.value !== "zlibrary";
   };
   function rowMarkup(items, empty) {
+    if (browsing && isMall() && items.length) return items.map(rankEntry).join("");
     if (isArxiv() && items.length) return items.map(paperRow).join("");
     return items.length ? items.map((row, index) => isNovel(row)
       ? `<button class="source-result source-novel" data-index="${index}">${sourceCover(row)}<span class="source-novel-copy"><strong>${Number.isInteger(row.rank) ? `<span class="source-place" aria-label="第 ${row.rank} 名">${String(row.rank).padStart(2, "0")}</span>` : ""}${esc(row.title)}</strong><small>${esc([row.author, row.category].filter(Boolean).join(" · "))}</small><small data-novel-facts>${novelFacts(row)}</small></span></button>`
       : `<button class="source-result" data-index="${index}">${sourceCover(row)}<span><strong>${esc(row.title || "未命名")}</strong><small>${esc([row.author, row.publisher, row.year].filter(Boolean).join(" · "))}</small><small>${esc([row.language, row.pages ? row.pages + " 页" : "", row.format?.toUpperCase(), row.size_mb ? row.size_mb + " MB" : ""].filter(Boolean).join(" · "))}</small></span><span>›</span></button>`).join("") : empty ? `<div class="empty-state still-water">${scene("buoy")}${esc(empty)}</div>` : "";
   }
   function renderRows(empty = "未找到书籍", prepared = null) {
-    results.classList.toggle("source-novel-grid", isFanqie() && rows.length > 0);
+    const ranked = browsing && isMall() && rows.length > 0;
+    results.classList.toggle("novel-chart", ranked);
+    results.classList.toggle("source-novel-grid", !ranked && isFanqie() && rows.length > 0);
     if (!prepared) {
       results.innerHTML = rowMarkup(rows, empty);
       return;
     }
     results.replaceChildren(...prepared.childNodes);
+    if (ranked) showRanks();
     if (rows.length && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
       results.animate([{ opacity: 0.62 }, { opacity: 1 }], { duration: 200, easing: "ease-out" });
     }
@@ -225,7 +260,7 @@ export function createBookSource({ api, post, refresh }) {
   async function prepareRows(items, empty) {
     const batch = document.createElement("div");
     batch.innerHTML = rowMarkup(items, empty);
-    const images = [...batch.querySelectorAll("[data-source-cover]")];
+    const images = [...batch.querySelectorAll("[data-source-cover]")].slice(0, browsing && isMall() ? 8 : items.length);
     if (!images.length) return batch;
     const covers = images.map(async image => {
       const cover = image.parentElement;
@@ -273,7 +308,12 @@ export function createBookSource({ api, post, refresh }) {
   async function discover(offset = 0, rotating = false) {
     browsing = true;
     const version = ++revision;
-    const board = $("[data-rank-board]"), group = $("[data-rank-group]"), category = $("[data-rank-category]");
+    expanded = false;
+    expand.hidden = true;
+    for (const button of page.querySelectorAll("[data-board]"))
+      button.setAttribute("aria-pressed", String(button.dataset.board === board));
+    $("[data-discovery] .source-rank-controls").hidden = isMall();
+    const group = $("[data-rank-group]"), category = $("[data-rank-category]");
     $("[data-discovery]").hidden = false;
     $("[data-source-back]").textContent = "返回推荐";
     $("[data-return-rank]").hidden = true;
@@ -289,10 +329,10 @@ export function createBookSource({ api, post, refresh }) {
     }
     status(rotating ? "" : "正在加载推荐…");
     try {
-      const value = category.value;
-      const result = await post("/api/book-source/query", { operation: "discover", provider: "fanqie", group: group.value, board: board.value, category: value, offset });
+      const value = isMall() ? "" : category.value;
+      const result = await post("/api/book-source/query", { operation: "discover", provider: "fanqie", group: group.value, board, category: value, offset });
       if (version !== revision) return;
-      const empty = "这个题材暂无上榜作品";
+      const empty = isMall() ? "暂无上榜作品" : "这个题材暂无上榜作品";
       const prepared = await prepareRows(result.rows, empty);
       if (version !== revision) return;
       category.replaceChildren(new Option("全部题材", ""), ...result.categories.map(item => new Option(item.name, item.id)));
@@ -302,7 +342,7 @@ export function createBookSource({ api, post, refresh }) {
       nextRankOffset = result.next_offset;
       rankNext.hidden = !Number.isInteger(nextRankOffset);
       renderRows(empty, prepared);
-      fillFacts(rows);
+      if (!isMall()) fillFacts(rows);
       status("");
     } catch (error) {
       if (version === revision) status(error.message, true);
@@ -318,6 +358,7 @@ export function createBookSource({ api, post, refresh }) {
     const provider = form.elements.provider.value;
     if (!more) submittedQuery = form.elements.query.value;
     if (isFanqie() && !submittedQuery.trim()) return discover();
+    browsing = false;
     if (!more) {
       // A new query supersedes both the old results and their empty state.
       rows = [];
@@ -325,7 +366,6 @@ export function createBookSource({ api, post, refresh }) {
       moreButton.hidden = true;
       renderRows("");
     }
-    browsing = false;
     $("[data-discovery]").hidden = true;
     $("[data-return-rank]").hidden = !isFanqie();
     $("[data-source-back]").textContent = "返回搜索结果";
@@ -368,7 +408,7 @@ export function createBookSource({ api, post, refresh }) {
   };
   searchForm.onsubmit = event => { event.preventDefault(); search(); };
   moreButton.onclick = () => search(true);
-  $("[data-rank-board]").onchange = $("[data-rank-category]").onchange = () => discover();
+  $("[data-rank-category]").onchange = () => discover();
   rankNext.onclick = () => {
     if (rankNext.getAttribute("aria-disabled") === "true") return;
     if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {

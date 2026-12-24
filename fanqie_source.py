@@ -291,7 +291,101 @@ def facts(refs):
     return {"rows": [row for row in FACTS.map(get, dict.fromkeys(refs)) if row]}
 
 
+MALL_BOARDS = {"recommend": "推荐榜", "finished": "完本榜", "peak": "巅峰榜"}
+UGC = "https://api5-normal-sinfonlinec.fqnovel.com/reading/ugc/"
+
+
+def mall_board(board):
+    try:
+        if board == "peak":
+            books = fetch(SITE + "/api/author/misc/top_book_list/v1/", {"limit": 200, "offset": 0}).json()["book_list"]
+        else:
+            data = api_data(SITE + "/reading/bookapi/bookmall/cell/change/v:version/", {
+                "aid": 1967, "iid": 0, "version_code": 73090, "update_version_code": 73090,
+                "cell_gender": 1, "change_type": 1, "cell_id": "6800923207869136909",
+                "cell_sub_id": 0 if board == "recommend" else 1, "offset": 0, "limit": 30,
+            })
+            cell = data["cell_view"]["cell_data"][0]
+            if cell["cell_name"] != MALL_BOARDS[board]:
+                raise ValueError
+            books = cell["book_data"]
+        rows = []
+        for rank, book in enumerate(books, 1):
+            ident = str(book.get("book_id"))
+            title = title_text(book.get("book_name"))
+            if not ID.fullmatch(ident) or not title:
+                continue
+            rows.append({
+                "ref": PREFIX + ident, "rank": rank, "title": title, "format": "epub",
+                "author": title_text(book.get("author")), "category": title_text(book.get("category")),
+                "cover": cover_link(book.get("thumb_url")), "rating": rating_text(book.get("score")),
+                "words": word_count(book.get("word_number")), "serial": serial_status(book.get("creation_status")),
+                "audience": title_text(book.get("read_cnt_text") or book.get("sub_info")),
+            })
+        if not rows:
+            raise ValueError
+        return {"rows": rows, "categories": [], "next_offset": None}
+    except (ValueError, KeyError, IndexError, AttributeError, TypeError):
+        raise ValueError("暂时无法读取番茄" + MALL_BOARDS[board] + "，请重试或切换榜单。") from None
+
+
+def comment_row(comment):
+    user = comment.get("user_info") or {}
+    # A single attachment can have several size/CDN variants.
+    images = {}
+    for url in comment.get("image_url") or []:
+        if cover_link(url):
+            images.setdefault(urlsplit(url).path.partition("~")[0], url)
+    return {
+        "name": title_text(user.get("user_name")) or "番茄读者",
+        "author": comment.get("author") == 1 or user.get("is_author") is True,
+        "text": title_text(comment.get("text")),
+        "images": list(images.values()),
+    }
+
+
+def comments(ref, chapter, paragraph=None, offset=0, summary=False):
+    if (not isinstance(ref, str) or not ref.startswith(PREFIX) or not ID.fullmatch(ref[len(PREFIX):])
+            or not isinstance(chapter, str) or not ID.fullmatch(chapter)
+            or (paragraph is not None and (type(paragraph) is not int or not 0 <= paragraph <= 99999))
+            or type(offset) is not int or not 0 <= offset <= 2147483647 or type(summary) is not bool):
+        raise ValueError("评论位置无效。")
+    book = ref[len(PREFIX):]
+    params = {"aid": 1967, "book_id": book, "item_id": chapter, "offset": offset, "count": 1 if summary else 12}
+    if paragraph is None:
+        path, items, total = "novel_comment/item/v2/", "comment", "comment_cnt"
+    else:
+        path, items, total = "idea/comment_list/v/", "comments", "count"
+        params.update(para_index=paragraph, item_version=0)
+    try:
+        data = api_data(UGC + path, params)
+        count = int(data[total])
+        quote = title_text(data.get("para_src_content"))
+        rows = []
+        if not summary:
+            for comment in data[items] or []:
+                if str(comment["group_id"]) != chapter or str(comment["book_id"]) != book:
+                    continue
+                position = (comment.get("comment_pos") or {}).get("start_para_index")
+                if paragraph is not None and position is not None and str(position) != str(paragraph):
+                    continue
+                rows.append({
+                    **comment_row(comment), "id": str(comment["comment_id"]),
+                    "time": word_count(comment.get("create_timestamp")),
+                    "likes": word_count(comment.get("digg_count")) or 0,
+                    "replyCount": word_count(comment.get("reply_count")) or 0,
+                    "replies": [comment_row(r) for r in (comment.get("detail_reply_list") or [])[:3]],
+                })
+        next_offset = int(data.get("next_offset") or 0)
+        return {"count": count, "quote": quote, "rows": rows,
+                "next": next_offset if data.get("has_more") and next_offset > offset and not summary else None}
+    except (ValueError, KeyError, TypeError, AttributeError):
+        raise ValueError("暂时无法读取番茄评论，请稍后重试。") from None
+
+
 def discover(group, category, board, offset=0):
+    if isinstance(board, str) and board in MALL_BOARDS:
+        return mall_board(board)
     if (
         group not in {"0", "1"}
         or board not in {"1", "2"}

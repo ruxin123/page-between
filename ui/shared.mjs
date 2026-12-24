@@ -7,6 +7,7 @@ export const escapeHTML = (value) =>
       ],
   );
 const paths = {
+  discussion: "M9 19H8L4 22v-6a8 8 0 0 1-2-5.5C2 6 6 3 12 3s10 3 10 8-4 8-10 8H9ZM8 11h.1M12 11h.1M16 11h.1",
   sun: "M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.4 1.4M17.6 17.6 19 19M5 19l1.4-1.4M17.6 6.4 19 5",
   moon: "M20.7 14A9 9 0 0 1 10 3.3 9 9 0 1 0 20.7 14Z",
   edit: "M16 3l5 5M3 21l5-1L21 7l-5-5L3 15z",

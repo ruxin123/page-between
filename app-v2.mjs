@@ -15,6 +15,7 @@ import { createFolders, inFolder } from "/ui/folders.mjs";
 import { createBookSource } from "/ui/book-source.mjs";
 import { createBookSourceSettings } from "/ui/book-source-settings.mjs";
 import { createToasts } from "/ui/feedback.mjs";
+import { createFanqieComments } from "/ui/fanqie-comments.mjs";
 import { createMargins } from "/ui/margins.mjs";
 import { createTranslation } from "/ui/translation.mjs";
 import { createTutor } from "/ui/tutor.mjs";
@@ -296,6 +297,7 @@ const documentParsing = createDocumentParsing({
     else arrangeReaderTools();
   },
 });
+const comments = createFanqieComments({ post });
 const margins = createMargins({
   api, post, toast,
   openSource: (book, position) => window.readerOpenTutorSource(book, position),
@@ -2802,6 +2804,7 @@ async function renderEpub(position, revision) {
   restorePosition(() => revealPosition(position));
   lastAnchor = retainedAnchor || captureAnchor();
   updateProgress();
+  if (!palm && !reference) comments.mount(current, chapter, doc);
 }
 function onEpubClick(event) {
   const reference = event.target.closest("[data-book-reference]");
@@ -2982,6 +2985,7 @@ async function renderText(position, revision) {
   updateProgress();
 }
 async function renderCurrent(position) {
+  comments.clear();
   if (current?.type === "txt" && Number.isFinite(position.sourceOffset)) {
     position = {
       ...position,
@@ -3323,6 +3327,7 @@ function showRoute(sourcePosition) {
         ? requested[0]
         : "library";
   if (route === "reader" && next !== "reader") {
+    comments.clear();
     closePageDialog();
     setTocOpen(false, false);
     comparison?.close(false);
@@ -4673,10 +4678,13 @@ tocWide.addEventListener("change", ({ matches }) => {
 });
 let resizeTimer;
 window.addEventListener("resize", () => {
+  // A chapter change during the resize debounce invalidates the old paragraph anchor.
+  const revision = renderRevision;
   const anchor = retainedAnchor || lastAnchor || captureAnchor();
   margins.adapt();
   clearTimeout(resizeTimer);
   resizeTimer = setTimeout(async () => {
+    if (revision !== renderRevision) return;
     applyPreferences();
     if (route !== "reader" || !current) return;
     if (current.type === "pdf") {
@@ -4684,6 +4692,7 @@ window.addEventListener("resize", () => {
       return;
     }
     if (current.type === "epub") await styleEpub();
+    if (revision !== renderRevision || route !== "reader") return;
     configureTextLayout();
     restorePosition(() => restoreAnchor(anchor));
     lastAnchor = retainedAnchor || captureAnchor();

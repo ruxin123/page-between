@@ -28,3 +28,22 @@
   font-display: swap;
   src: url("/assets/fonts/source-serif.ttf");
 }
+
+/* The annotation layer does not participate in the EPUB's column layout. */
+.discussion-marks {
+  position:absolute; inset:0 auto auto 0; width:100%; height:0; z-index:2;
+  pointer-events:none; user-select:none; -webkit-user-select:none;
+}
+.discussion-bubble {
+  position:absolute; transform:translateY(-50%); box-sizing:border-box;
+  min-width:23px; height:19px; padding:0 5px; appearance:none;
+  background:var(--paper); color:color-mix(in srgb, var(--accent) 68%, var(--ink));
+  border:1px solid color-mix(in srgb,currentColor 55%,transparent);
+  border-radius:11px 11px 11px 3px; font:500 11px/1 system-ui,sans-serif;
+  white-space:nowrap; cursor:pointer; pointer-events:auto;
+}
+.discussion-bubble::before { content:attr(data-count); }
+.discussion-bubble::after { content:""; position:absolute; inset:-5px -2px; }
+.discussion-bubble.compact { min-width:20px; height:16px; font-size:9px; padding:0 2px; }
+.discussion-bubble:is(:hover,:focus-visible) { color:var(--paper); background:var(--accent); }
+.discussion-bubble:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }

@@ -14,6 +14,7 @@ export function taskEntries(books, jobs) {
           : ["ready", "error"].includes(book.processing)
             ? book.processing
             : job?.status || "ready";
+    const fallback = {running:"正在处理文档。", paused:"处理已暂停。", error:"处理未完成，可以重试。"}[status];
     return {
       book: book.id,
       kind: job?.kind || "local",
@@ -22,9 +23,7 @@ export function taskEntries(books, jobs) {
       status,
       phase: disabled
         ? "已关闭增强解析，沿用原书内容。"
-        : job?.status === status
-          ? job.phase
-          : book.processingNote ||
+        : (job?.status === status && job.phase) || book.processingNote || fallback ||
             (book.type === "epub"
               ? "已沿用原书目录、插图与正文。"
               : "已导入，可直接阅读。"),

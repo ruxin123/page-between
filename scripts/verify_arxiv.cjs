@@ -40,7 +40,7 @@ const { webkit, chromium } = require("playwright");
       await page.getByRole("button", { name:new RegExp("^"+name+"：") }).click();
       await page.getByRole("group", {name,exact:true}).getByRole("button",{name:label,exact:true}).click();
     };
-    await choose("书源","arXiv 论文");
+    await find('[data-provider-key="arxiv"]').click();
     await find(".paper-row").waitFor();
     assert.equal(await find(".paper-row strong").textContent(),paper.title);
     const size = await find(".paper-row .paper-plate").boundingBox();

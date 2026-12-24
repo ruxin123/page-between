@@ -22,7 +22,7 @@
       <p>正在打开书库…</p>
     </div>
     <div id="workspace" class="workspace" hidden>
-      <aside class="app-rail" aria-label="应用导航">
+      <aside class="app-rail" id="main-rail" aria-label="应用导航">
         <a class="wordmark" href="#/library"><img src="/assets/favicon.svg" width="38" height="38" alt="">页间</a>
         <nav>
           <a href="#/library" data-nav="library"
@@ -33,6 +33,7 @@
           >
         </nav>
         <section id="folder-navigation" aria-label="书籍文件夹"></section>
+        <section id="source-navigation" aria-label="书源导航" hidden></section>
         <div class="rail-inlet" aria-hidden="true"></div>
         <div class="rail-foot">
           <button
@@ -50,7 +51,27 @@
           >
         </div>
       </aside>
-      <main class="workspace-main">
+      <aside id="settings-rail" aria-label="设置导航" hidden>
+        <a id="settings-back" href="#/library"><i data-icon="back"></i><span>返回书库</span></a>
+        <div class="settings-caption">设置</div>
+        <button id="settings-picker" aria-controls="settings-links" aria-expanded="false">
+          <span></span><i data-icon="down"></i>
+        </button>
+        <nav id="settings-links" aria-label="设置分类">
+          <h2>阅读</h2>
+          <a href="#/settings/reading" id="tab-reading" data-section="reading"><i data-icon="pages"></i>外观与排版</a>
+          <a href="#/settings/tools" id="tab-tools" data-section="tools"><i data-icon="settings"></i>阅读方式与工具</a>
+          <h2>书库</h2>
+          <a href="#/settings/source" id="tab-source" data-section="source"><i data-icon="import"></i>书源与下载</a>
+          <a href="#/settings/data" id="tab-data" data-section="data"><i data-icon="shelf"></i>书库与数据</a>
+          <h2>服务</h2>
+          <a href="#/settings/ai" id="tab-ai" data-section="ai"><i data-icon="ask"></i>AI 答疑</a>
+          <a href="#/settings/translation" id="tab-translation" data-section="translation"><i data-icon="translate"></i>划词翻译</a>
+          <a href="#/settings/mineru" id="tab-mineru" data-section="mineru"><i data-icon="scroll"></i>文档解析</a>
+        </nav>
+      </aside>
+      <main class="workspace-main" tabindex="-1">
+        <button type="button" id="to-top" class="icon-button" title="回到顶部" aria-label="回到顶部" hidden><i data-icon="down"></i></button>
         <section id="book-source-view" class="app-view" hidden></section>
         <section id="library-view" class="app-view">
           <header class="page-heading">
@@ -64,12 +85,12 @@
                 id="library-search"
                 type="search"
                 placeholder="搜索书名或作者"
-                aria-label="搜索书籍"
-            /></label>
+                aria-label="搜索书籍" aria-keyshortcuts="Meta+K Control+K"
+            /><kbd>⌘ K</kbd></label>
             <div class="library-heading-actions"><button class="primary-button" id="import-open"><i data-icon="plus"></i>导入书籍</button><details class="library-management"><summary aria-label="书库管理" title="书库管理"><i data-icon="more"></i></summary><button id="removed-books-open" class="secondary-button">最近删除</button></details></div>
           </header>
           <div id="continue-reading"></div>
-          <div class="library-tools">
+          <div class="library-tools" aria-label="书库筛选和排序" role="group">
             <div class="filter-chips" id="shelf-filters">
               <button data-filter="all" aria-pressed="true">全部</button
               ><button data-filter="pinned" aria-pressed="false">常读</button
@@ -77,6 +98,7 @@
               ><button data-filter="学习" aria-pressed="false">学习</button>
             </div>
             <div class="shelf-controls">
+              <button type="button" class="icon-button" id="shelf-find" title="搜索书籍 · ⌘K" aria-label="在书库中搜索"><i data-icon="search"></i></button>
               <select id="library-sort" aria-label="书籍排序">
                 <option value="default">默认排序</option>
                 <option value="recent">最近阅读</option>
@@ -103,105 +125,39 @@
           </div>
         </section>
         <section id="settings-view" class="app-view" hidden>
-          <header class="page-heading">
-            <div>
-              <h1>设置</h1>
-            </div>
-          </header>
-          <nav class="settings-groups" aria-label="设置分组">
-            <button data-settings-group="reading" aria-current="true">阅读</button>
-            <button data-settings-group="services">服务与隐私</button>
-            <button data-settings-group="data">书库与数据</button>
-          </nav>
-          <div class="settings-tabs" id="settings-service-tabs" role="tablist" aria-label="服务配置" hidden>
-            <button
-              id="tab-reading" hidden
-              role="tab"
-              aria-controls="settings-reading"
-              aria-selected="true"
-              data-settings-tab="reading"
-            >
-              阅读外观
-            </button>
-            <button
-              id="tab-ai"
-              role="tab"
-              aria-controls="settings-ai"
-              aria-selected="false"
-              tabindex="-1"
-              data-settings-tab="ai"
-            >
-              AI 答疑
-            </button>
-            <button
-              id="tab-translation"
-              role="tab"
-              aria-controls="settings-translation"
-              aria-selected="false"
-              tabindex="-1"
-              data-settings-tab="translation"
-            >
-              划词翻译
-            </button>
-            <button
-              id="tab-mineru"
-              role="tab"
-              aria-controls="settings-mineru"
-              aria-selected="false"
-              tabindex="-1"
-              data-settings-tab="mineru"
-            >
-              文档解析
-            </button>
-            <button
-              id="tab-source"
-              role="tab"
-              aria-controls="settings-source"
-              aria-selected="false"
-              tabindex="-1"
-              data-settings-tab="source"
-            >
-              书源与下载
-            </button>
-            <button
-              id="tab-data" hidden
-              role="tab"
-              aria-controls="settings-data"
-              aria-selected="false"
-              tabindex="-1"
-              data-settings-tab="data"
-            >
-              书库与数据
-            </button>
-          </div>
+          <header class="page-heading"><h1 id="settings-title" tabindex="-1">外观与排版</h1></header>
+          <section id="settings-tools" aria-labelledby="tab-tools" hidden>
+            <div id="reading-tools" class="settings-form"></div>
+            <section class="settings-section keyboard-help">
+              <h2>快捷键</h2>
+              <dl>
+                <dt>搜索书库或找书</dt><dd>⌘ K</dd>
+                <dt>阅读时查找章节</dt><dd>⌘ K</dd>
+                <dt>书内检索</dt><dd>⌘ F</dd>
+                <dt>添加或移除书签</dt><dd>⌘ B</dd>
+                <dt>专注阅读</dt><dd>F</dd>
+                <dt>复制选段</dt><dd>⌘ C</dd>
+                <dt>提问选段</dt><dd>⌘ ⇧ A</dd>
+                <dt>翻译选段</dt><dd>⌘ ⇧ T</dd>
+                <dt>复制原图</dt><dd>⌘ ⇧ C</dd>
+              </dl>
+            </section>
+          </section>
           <div
             id="settings-source"
             class="service-panel"
-            role="tabpanel"
+            role="region"
             aria-labelledby="tab-source"
             hidden
           ></div>
           <div
             id="settings-reading"
             class="settings-layout"
-            role="tabpanel"
+            role="region"
             aria-labelledby="tab-reading"
           >
             <div>
               <div class="settings-form" id="global-settings"></div>
-              <details class="inline-help keyboard-help">
-                <summary>快捷键</summary>
-                <dl>
-                  <dt>复制选段</dt>
-                  <dd>⌘C</dd>
-                  <dt>提问选段</dt>
-                  <dd>⌘⇧A</dd>
-                  <dt>翻译选段</dt>
-                  <dd>⌘⇧T</dd>
-                  <dt>复制原图</dt>
-                  <dd>⌘⇧C</dd>
-                </dl>
-              </details>
             </div>
             <article class="type-sample"><select id="sample-source" aria-label="排版预览内容"><option value="sample">示例文字</option><option id="sample-current" value="current" disabled>当前书籍</option></select>
               <h2>留一点时间给书</h2>
@@ -218,21 +174,21 @@
           <section
             id="settings-ai"
             class="service-layout"
-            role="tabpanel"
+            role="region"
             aria-labelledby="tab-ai"
             hidden
           ></section>
           <section
             id="settings-translation"
             class="service-layout"
-            role="tabpanel"
+            role="region"
             aria-labelledby="tab-translation"
             hidden
           ></section>
           <section
             id="settings-mineru"
             class="service-layout"
-            role="tabpanel"
+            role="region"
             aria-labelledby="tab-mineru"
             hidden
           ></section>
@@ -240,7 +196,7 @@
           <section
             id="settings-data"
             class="data-settings"
-            role="tabpanel"
+            role="region"
             aria-labelledby="tab-data"
             hidden
           >
@@ -318,21 +274,14 @@
     <main id="reader" class="reader" hidden>
       <header class="reader-bar" id="reader-bar">
         <div class="reader-leading">
-          <button
-            id="reader-home"
-            class="icon-button"
-            aria-label="返回书库"
-            title="返回书库"
-          >
-            <img src="/assets/favicon.svg" width="26" height="26" alt=""></button
-          ><span class="bar-divider"></span
-          ><button
-            id="reader-back"
-            class="icon-button"
-            aria-label="返回跳转前的位置"
-            disabled
-          >
-            <i data-icon="back"></i>
+          <button id="reader-home" aria-label="返回书库" title="返回书库">
+            <i data-icon="back"></i><span>书库</span>
+          </button>
+          <span class="bar-divider"></span>
+          <button class="icon-button" id="toc-toggle" aria-label="目录与书签" aria-controls="reader-aside"
+            aria-expanded="false" title="目录与书签 · ⌘K"><i data-icon="toc"></i></button>
+          <button id="reader-back" class="icon-button" aria-label="返回跳转前的位置" title="返回跳转前的位置" disabled>
+            <i data-icon="history"></i>
           </button>
           <div class="reader-heading">
             <strong id="book-title"></strong>
@@ -362,15 +311,6 @@
             <i data-icon="search"></i>
           </button>
           <button
-            class="icon-button"
-            id="toc-toggle"
-            aria-label="目录与书签"
-            aria-controls="reader-aside"
-            aria-expanded="false"
-            title="目录 · ⌘K"
-          >
-            <i data-icon="toc"></i></button
-          ><button
             class="icon-button"
             id="bookmark-button"
             aria-label="添加书签"
@@ -413,9 +353,16 @@
             aria-expanded="false"
           >
             Aa</button
-          ><details id="reader-more" class="reader-more"><summary class="icon-button" aria-label="更多阅读工具">⋯</summary><div id="reader-more-tools" class="reader-more-tools"><button id="comparison-open" class="secondary-button" aria-pressed="false">对照阅读</button><button id="timer-start" class="secondary-button">专注计时</button><button id="pin-current-page" class="secondary-button" hidden>固定此页</button></div></details><button class="icon-button" id="book-options" aria-label="书籍设置">
-            <i data-icon="more"></i>
-          </button>
+          >
+          <details id="reader-more" class="reader-more">
+            <summary class="icon-button" aria-label="更多阅读工具" title="更多阅读工具"><i data-icon="more"></i></summary>
+            <div id="reader-more-tools" class="reader-more-tools">
+              <button id="comparison-open" class="secondary-button" aria-pressed="false"><i data-icon="swap"></i>对照阅读</button>
+              <button id="timer-start" class="secondary-button"><i data-icon="timer"></i>专注计时</button>
+              <button id="pin-current-page" class="secondary-button" hidden><i data-icon="pin"></i>固定此页</button>
+              <button class="icon-button" id="book-options" aria-label="书籍设置"><i data-icon="settings"></i></button>
+            </div>
+          </details>
         </div>
       </header>
       <header id="palm-bar" class="palm-bar" hidden>
@@ -487,7 +434,7 @@
         >
           <i data-icon="timer"></i
           ><span id="timer-label">专注计时</span></button
-        ><span id="position-label"></span>
+        ><button id="position-label" title="定位到当前章节" aria-controls="reader-aside"></button>
         <div id="reader-zoom" class="reader-zoom"></div>
         <div class="page-controls">
           <button id="previous-button" class="icon-button" aria-label="上一屏">
@@ -551,8 +498,9 @@
         hidden
       >
         <div class="aside-head">
-          <strong>阅读设置</strong
-          ><button
+          <strong>本书设置</strong>
+          <a href="#/settings/reading" class="global-appearance">全局设置<i data-icon="forward"></i></a>
+          <button
             id="reader-settings-close"
             class="icon-button"
             aria-label="关闭阅读设置"
@@ -938,6 +886,12 @@
         </button>
       </form>
       <div class="dialog-body jobs-body">
+        <div id="job-filters" role="group" aria-label="筛选处理任务" hidden>
+          <button data-jobs="all" aria-pressed="true">全部</button>
+          <button data-jobs="active" aria-pressed="false">处理中</button>
+          <button data-jobs="attention" aria-pressed="false">待处理</button>
+          <button data-jobs="ready" aria-pressed="false">可阅读</button>
+        </div>
         <div id="import-jobs" class="job-list"></div>
         <details class="inline-help">
           <summary>支持的格式</summary>
@@ -1237,6 +1191,10 @@
           </button>
         </div>
         <div class="dialog-body">
+          <div id="jump-modes" role="group" aria-label="跳转范围" hidden>
+            <button type="button" data-jump="page">本章页码</button>
+            <button type="button" data-jump="chapter">全书章节</button>
+          </div>
           <label class="dialog-field"
             ><span id="page-jump-label">页码</span
             ><input
@@ -1246,6 +1204,8 @@
               required
               aria-label="目标页码"
           /></label>
+          <input id="jump-range" type="range" min="1" step="1" aria-label="选择跳转位置">
+          <output id="jump-preview" for="page-jump-input jump-range"></output>
         </div>
         <div class="dialog-footer">
           <span id="page-jump-total"></span

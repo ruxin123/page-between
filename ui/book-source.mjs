@@ -13,6 +13,9 @@ const ratingBadge = value => value ? `<span class="source-rating" aria-label="�
 const novelFacts = row => ratingBadge(row.rating) + [wordsLabel(row.words), serialLabel(row.serial)]
   .filter(Boolean).map(value => `<span class="source-fact">${esc(value)}</span>`).join("");
 
+const providers = [
+  ["fanqie", "番茄小说", "pages"], ["arxiv", "arXiv 论文", "scroll"], ["zlibrary", "Z-Library", "library"],
+];
 const boards = [["recommend", "推荐榜"], ["finished", "完本榜"], ["peak", "巅峰榜"], ["1", "新书榜"], ["2", "阅读榜"]];
 const rankEntry = (row, index) => `<button class="source-result ranked-book" data-index="${index}">
   <span class="rank-number" aria-label="第 ${row.rank} 名">${String(row.rank).padStart(2, "0")}</span>
@@ -38,6 +41,13 @@ export function metadataHTML(detail) {
 
 export function createBookSource({ api, post, refresh }) {
   const page = document.getElementById("book-source-view");
+  const rail = document.getElementById("source-navigation");
+  const scroller = page.closest(".workspace-main");
+  const recentlyViewed = new Map();
+  const catalogs = new Map();
+  rail.innerHTML = `<h2 class="rail-section-title">书源</h2>
+    ${providers.map(([key,label,symbol]) => `<button class="provider-link" data-provider-key="${key}">${icon(symbol)}${label}</button>`).join("")}
+    <div data-recent-books></div>`;
   const native = window.webkit?.messageHandlers?.appNative;
   page.innerHTML = `<div data-catalog>
     <form data-search class="source-search">
@@ -45,7 +55,7 @@ export function createBookSource({ api, post, refresh }) {
         <div class="discovery-sky" aria-hidden="true"></div>
         <header class="page-heading"><div><h1>找书</h1></div><a class="secondary-button" href="#/settings/source">书源设置</a></header>
         <div class="search-field source-combo">
-          ${choice('name="provider" aria-label="书源"', '<option value="zlibrary">Z-Library</option><option value="fanqie">番茄小说</option><option value="arxiv">arXiv 论文</option>')}
+          ${choice('name="provider" aria-label="书源"', providers.map(([key,label]) => `<option value="${key}">${label}</option>`).join(""))}
           <label class="source-query">${icon("search")}<input name="query" type="search" maxlength="500" placeholder="书名、作者或 ISBN" aria-label="搜索书籍"></label>
           <button type="submit" class="primary-button">搜索</button>
         </div>
@@ -71,7 +81,10 @@ export function createBookSource({ api, post, refresh }) {
         ${choice('data-rank-category aria-label="题材"', '<option value="">全部题材</option>')}
       </div>
     </div><button type="button" data-return-rank class="secondary-button" hidden>${icon("back")}返回推荐</button>
-    <div class="source-results-heading" hidden><p data-status role="status" aria-live="polite"></p>${native ? '<button type="button" data-source-web class="secondary-button" hidden>打开书源网页</button>' : ''}</div><div class="source-browser"><div data-results></div></div><button data-more hidden class="secondary-button">更多结果</button></div><article data-detail-page class="source-detail-page" hidden><a class="source-back" href="#/source">${icon("back")}<span data-source-back>返回搜索结果</span></a><div data-detail></div><p data-detail-status role="status" aria-live="polite"></p></article>`;
+    <div class="source-results-heading" hidden><p data-status role="status" aria-live="polite"></p><button type="button" class="secondary-button" data-search-retry hidden>重试</button>${native ? '<button type="button" data-source-web class="secondary-button" hidden>打开书源网页</button>' : ''}</div><div class="source-browser"><div data-results></div></div><button data-more hidden class="secondary-button">更多结果</button></div><article data-detail-page class="source-detail-page" hidden><div class="detail-nav">
+      <a class="source-back" href="#/source">${icon("back")}<span data-source-back>返回搜索结果</span></a>
+      <div data-siblings hidden><button class="icon-button" data-step="-1" aria-label="上一个结果">${icon("back")}</button><span></span><button class="icon-button" data-step="1" aria-label="下一个结果">${icon("forward")}</button></div>
+    </div><div data-detail></div><p data-detail-status role="status" aria-live="polite"></p></article>`;
   const $ = (selector) => page.querySelector(selector);
   page.addEventListener("error", event => {
     if (event.target.matches?.("[data-source-cover]")) event.target.remove();
@@ -96,6 +109,21 @@ export function createBookSource({ api, post, refresh }) {
   taskLink.className = "source-task-link";
   document.querySelector(".rail-foot").prepend(taskLink);
   const searchForm = $("[data-search]");
+  const provider = searchForm.elements.provider;
+  const query = searchForm.elements.query;
+  // Only the search field stays at the top when the illustration scrolls away.
+  const combo = $(".source-combo");
+  const measure = () => {
+    if (page.hidden || $("[data-catalog]").hidden) return;
+    const offset = combo.getBoundingClientRect().top - searchForm.getBoundingClientRect().top;
+    searchForm.style.setProperty("--search-top", (10 - offset) + "px");
+  };
+  new ResizeObserver(measure).observe(searchForm);
+  taskLink.addEventListener("click", () => {
+    listScroll = 0;
+    scroller.scrollTop = 0;
+    if (!page.hidden) taskBar.querySelector("a,button")?.focus({preventScroll:true});
+  });
   const searchButton = searchForm.querySelector('button[type="submit"]');
   const moreButton = $("[data-more]");
   const rankNext = $("[data-rank-next]");
@@ -233,6 +261,9 @@ export function createBookSource({ api, post, refresh }) {
     const heading = $(".source-results-heading");
     heading.querySelector("[data-status]").textContent = message;
     heading.hidden = !message;
+    const retry = heading.querySelector("[data-search-retry]");
+    retry.hidden = !failed;
+    retry.onclick = () => browsing ? discover() : search();
     heading.toggleAttribute("data-error", failed);
     if (sourceWeb) sourceWeb.hidden = !failed || searchForm.elements.provider.value !== "zlibrary";
   };
@@ -249,6 +280,7 @@ export function createBookSource({ api, post, refresh }) {
     results.classList.toggle("source-novel-grid", !ranked && isFanqie() && rows.length > 0);
     if (!prepared) {
       results.innerHTML = rowMarkup(rows, empty);
+      if (ranked) showRanks();
       return;
     }
     results.replaceChildren(...prepared.childNodes);
@@ -306,7 +338,9 @@ export function createBookSource({ api, post, refresh }) {
     } catch { /* Optional facts must not block the results. */ }
   }
   async function discover(offset = 0, rotating = false) {
+    if (!rotating) listScroll = scroller.scrollTop = 0;
     browsing = true;
+    cursor = undefined;
     const version = ++revision;
     expanded = false;
     expand.hidden = true;
@@ -318,7 +352,7 @@ export function createBookSource({ api, post, refresh }) {
     $("[data-source-back]").textContent = "返回推荐";
     $("[data-return-rank]").hidden = true;
     moreButton.hidden = true;
-    searchButton.disabled = false;
+    searchButton.disabled = moreButton.disabled = false;
     rankNext.setAttribute("aria-disabled", "true");
     rankNext.setAttribute("aria-busy", "true");
     if (!rotating) {
@@ -356,9 +390,14 @@ export function createBookSource({ api, post, refresh }) {
   async function search(more = false) {
     const version = ++revision, form = searchForm;
     const provider = form.elements.provider.value;
-    if (!more) submittedQuery = form.elements.query.value;
+    if (!more) {
+      listScroll = scroller.scrollTop = 0;
+      submittedQuery = form.elements.query.value;
+    }
     if (isFanqie() && !submittedQuery.trim()) return discover();
     browsing = false;
+    rankNext.removeAttribute("aria-busy");
+    rankNext.removeAttribute("aria-disabled");
     if (!more) {
       // A new query supersedes both the old results and their empty state.
       rows = [];
@@ -404,7 +443,7 @@ export function createBookSource({ api, post, refresh }) {
   }
   // A slow recent-papers feed should never block a newly typed search.
   searchForm.elements.query.oninput = () => {
-    if (isArxiv() && searchForm.elements.query.value !== submittedQuery) searchButton.disabled = false;
+    if (searchForm.elements.query.value !== submittedQuery) searchButton.disabled = false;
   };
   searchForm.onsubmit = event => { event.preventDefault(); search(); };
   moreButton.onclick = () => search(true);
@@ -425,45 +464,131 @@ export function createBookSource({ api, post, refresh }) {
   searchForm.elements.provider.value = ["arxiv", "zlibrary"].includes(savedProvider) ? savedProvider : "fanqie";
   refreshDropdown(searchForm.elements.provider);
   $(".paper-filters").onchange = () => search();
+  function recentBooks(book) {
+    const key = provider.value;
+    let recent = recentlyViewed.get(key) || [];
+    if (book?.title) {
+      recent = [{ ref:book.ref, title:book.title }, ...recent.filter(item => item.ref !== book.ref)].slice(0, 6);
+      recentlyViewed.set(key, recent);
+    }
+    const host = rail.querySelector("[data-recent-books]");
+    host.innerHTML = recent.length ? `<div class="recent-heading"><h2 class="rail-section-title">最近查看</h2>
+      <button type="button" class="icon-button" title="清空最近查看" aria-label="清空最近查看">${icon("close")}</button></div>
+      ${recent.map(item => `<a href="#/source/book/${encodeURIComponent(item.ref)}" title="${esc(item.title)}">${esc(item.title)}</a>`).join("")}` : "";
+    if (recent.length) host.querySelector("button").onclick = () => {
+      recentlyViewed.delete(key);
+      recentBooks();
+      rail.querySelector("[aria-pressed=true]").focus();
+    };
+  }
+  const smallScreen = matchMedia("(max-width: 760px)");
+  function updateHeading() {
+    $(".page-heading h1").textContent = smallScreen.matches
+      ? (isArxiv() ? "找论文" : "找书") : provider.selectedOptions[0].label;
+  }
+  smallScreen.addEventListener("change", updateHeading);
   function providerFields() {
     const fanqie = isFanqie(), paper = isArxiv();
     page.dataset.provider = searchForm.elements.provider.value;
     $(".discovery-sky").innerHTML = scene(paper ? "observatory" : "headland");
-    $(".page-heading h1").textContent = paper ? "找论文" : "找书";
+    updateHeading();
+    for (const button of rail.querySelectorAll("[data-provider-key]"))
+      button.setAttribute("aria-pressed", String(button.dataset.providerKey === provider.value));
+    recentBooks();
     searchForm.elements.query.placeholder = paper ? "标题、作者、编号或链接" : fanqie ? "书名、作者或链接" : "书名、作者或 ISBN";
     searchForm.elements.query.setAttribute("aria-label", paper ? "搜索论文" : "搜索书籍");
     $(".source-filters").hidden = fanqie || paper;
     $(".paper-filters").hidden = !paper;
   }
   providerFields();
-  searchForm.elements.provider.onchange = () => {
-    localStorage.setItem("book-source-provider", searchForm.elements.provider.value);
-    searchForm.elements.query.value = "";
-    submittedQuery = undefined;
-    listScroll = 0;
-    providerFields();
+  rail.addEventListener("click", event => {
+    const button = event.target.closest("[data-provider-key]");
+    if (!button) return;
+    const value = button.dataset.providerKey;
+    if (provider.value !== value) {
+      provider.value = value;
+      refreshDropdown(provider);
+      provider.onchange();
+    } else if ($("[data-catalog]").hidden) location.hash = "#/source";
+    else focusSearch();
+  });
+  provider.onchange = () => {
+    const from = page.dataset.provider;
+    const wasDetail = $("[data-catalog]").hidden;
+    if (!wasDetail) listScroll = scroller.scrollTop;
+    catalogs.set(from, {
+      query:query.value, rows, selected, cursor, submittedQuery, listScroll, browsing,
+      nextRankOffset, expanded, status:$("[data-status]").textContent,
+      ready:!moreButton.disabled && !rankNext.hasAttribute("aria-busy") && !$(".source-results-heading").hasAttribute("data-error"),
+    });
+    localStorage.setItem("book-source-provider", provider.value);
+    const saved = catalogs.get(provider.value);
     revision++;
-    cursor = undefined;
-    rows = [];
-    browsing = false;
-    moreButton.hidden = true;
+    detailRevision++;
+    query.value = saved?.query || "";
+    rows = saved?.rows || [];
+    selected = saved?.selected;
+    cursor = saved?.cursor;
+    submittedQuery = saved?.submittedQuery;
+    listScroll = saved?.listScroll || 0;
+    expanded = saved?.expanded || false;
+    nextRankOffset = saved?.nextRankOffset;
+    browsing = saved?.browsing || false;
+    rankNext.hidden = !Number.isInteger(nextRankOffset);
+    rankNext.removeAttribute("aria-busy");
+    rankNext.removeAttribute("aria-disabled");
+    moreButton.hidden = !cursor;
     searchButton.disabled = moreButton.disabled = false;
-    renderRows("");
-    status("");
-    $("[data-discovery]").hidden = $("[data-return-rank]").hidden = true;
-    if (isFanqie()) discover();
-    if (isArxiv()) search();
+    providerFields();
+    $("[data-discovery]").hidden = !browsing;
+    $("[data-return-rank]").hidden = !isFanqie() || browsing;
+    $("[data-source-back]").textContent = browsing ? "返回推荐" : "返回搜索结果";
+    $("[data-detail-page]").hidden = true;
+    $("[data-catalog]").hidden = false;
+    const empty = submittedQuery === undefined && !browsing ? "" : browsing ? "暂无上榜作品" : isArxiv() ? "未找到论文" : "未找到书籍";
+    renderRows(empty);
+    status(saved?.ready ? saved.status : "");
+    if (wasDetail) location.hash = "#/source";
+    if (!saved?.ready) {
+      if (browsing || (!saved && isFanqie())) discover();
+      else if (isArxiv() || submittedQuery !== undefined) search();
+    }
+    scroller.scrollTop = listScroll;
   };
+  function focusSearch() {
+    if ($("[data-catalog]").hidden) {
+      window.addEventListener("hashchange", () => requestAnimationFrame(focusSearch), {once:true});
+      location.hash = "#/source";
+    } else {
+      listScroll = scroller.scrollTop = 0;
+      query.focus({preventScroll:true});
+      query.select();
+    }
+  }
+  function leave() {
+    if (!$("[data-catalog]").hidden) listScroll = scroller.scrollTop;
+    detailRevision++;
+  }
   results.onclick = event => {
     const button = event.target.closest("[data-index]");
     if (!button) return;
     const row = rows[Number(button.dataset.index)];
-    listScroll = page.closest(".workspace-main").scrollTop;
     location.hash = "#/source/book/" + encodeURIComponent(row.ref);
   };
   async function showDetail(ref) {
     const row = rows.find(row => row.ref === ref) || { ref };
+    if (!$("[data-catalog]").hidden && !page.hidden) listScroll = scroller.scrollTop;
     selected = row;
+    const index = rows.indexOf(row);
+    const siblings = $("[data-siblings]");
+    const count = browsing && isMall() && !expanded ? Math.min(8,rows.length) : rows.length;
+    siblings.hidden = index < 0 || index >= count || count < 2;
+    siblings.querySelector("span").textContent = `${index + 1} / ${count}`;
+    for (const button of siblings.querySelectorAll("[data-step]")) {
+      const target = index + Number(button.dataset.step);
+      button.disabled = target < 0 || target >= count;
+      button.onclick = () => { location.hash = "#/source/book/" + encodeURIComponent(rows[target].ref); };
+    }
     const version = ++detailRevision;
     $("[data-catalog]").hidden = true;
     $("[data-detail-page]").hidden = false;
@@ -477,6 +602,7 @@ export function createBookSource({ api, post, refresh }) {
       if (version !== detailRevision || page.hidden || $("[data-detail-page]").hidden) return;
       const format = (detail.format || row.format || "").toLowerCase();
       const book = { ...row, ...detail };
+      recentBooks(book);
       const tooLarge = Number(book.size_mb) > 200;
       const canImport = !!supportedFormats?.has(format) && !tooLarge;
       const controls = `<div class="source-acquire"><button data-download data-available="${canImport}" class="primary-button" ${canImport ? "" : "disabled"}>${canImport ? icon("import") + "下载导入" : tooLarge ? "超过 200 MB" : supportedFormats ? "暂不支持此格式" : "暂时无法确认格式"}</button>${!supportedFormats ? '<button data-retry-formats class="secondary-button">重试</button>' : ""}<label ${canImport && !isNovel(book) ? "" : "hidden"}><input type="checkbox" class="ui-switch" role="switch" data-parse ${["pdf", "txt", "djvu"].includes(format) ? "checked" : ""}>文档解析</label></div>`;
@@ -487,7 +613,9 @@ export function createBookSource({ api, post, refresh }) {
       renderTask();
       $("[data-detail] h1").focus({ preventScroll: true });
     } catch (error) {
-      if (version === detailRevision) $("[data-detail]").textContent = error.message;
+      if (version !== detailRevision) return;
+      $("[data-detail]").innerHTML = `<p role="status">${esc(error.message)}</p><button class="secondary-button">重试</button>`;
+      $("[data-detail] button").onclick = () => showDetail(ref);
     }
   }
   async function download(row) {
@@ -507,6 +635,7 @@ export function createBookSource({ api, post, refresh }) {
     return monitor(task);
   }
   return {
+    focusSearch, leave,
     async update(book) {
       const result = await startDownload({ ref: book.sourceRef, book: book.id });
       if (result?.status === "error") throw new Error(result.error);
@@ -525,7 +654,17 @@ export function createBookSource({ api, post, refresh }) {
       if (isFanqie() && !browsing && !submittedQuery) discover();
       const button = [...$("[data-results]").querySelectorAll("[data-index]")].find(button => rows[Number(button.dataset.index)]?.ref === selected?.ref);
       (button || $("[data-search] input")).focus({ preventScroll: true });
-      requestAnimationFrame(() => { page.closest(".workspace-main").scrollTop = listScroll; });
+      requestAnimationFrame(() => {
+        if (page.hidden || $("[data-catalog]").hidden) return;
+        scroller.scrollTop = listScroll;
+        // After moving between details, the focused result may be outside the old viewport.
+        if (button?.offsetHeight) {
+          const rect = button.getBoundingClientRect();
+          const viewport = scroller.getBoundingClientRect();
+          if (rect.bottom < viewport.top + 80 || rect.top > viewport.bottom)
+            button.scrollIntoView({ block:"center" });
+        }
+      });
     },
   };
 }

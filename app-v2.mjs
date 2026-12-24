@@ -19,6 +19,7 @@ import { createFanqieComments } from "/ui/fanqie-comments.mjs";
 import { createMargins } from "/ui/margins.mjs";
 import { createTranslation } from "/ui/translation.mjs";
 import { createTutor } from "/ui/tutor.mjs";
+import { createWorkspace } from "/ui/workspace.mjs";
 import { createServiceSettings } from "/ui/settings.mjs";
 import { createDocumentParsing, formatPages } from "/ui/mineru.mjs";
 import { copyPng } from "/ui/clipboard.mjs";
@@ -269,6 +270,7 @@ const bookSearch = createBookSearch({
     if (current?.id === book) navigate(position.index, position);
   },
 });
+const workspace = createWorkspace(document);
 const serviceSettings = createServiceSettings({ document, api, post, toast });
 const documentParsing = createDocumentParsing({
   document,
@@ -450,8 +452,15 @@ function initialLocation(book) {
 function progressFor(book) {
   return clamp(positions[book.id]?.progress || 0, 0, 1);
 }
+let lastFolder = "";
 function renderLibrary() {
   folderView.render(folders, books);
+  if (lastFolder !== folderView.selected) {
+    lastFolder = folderView.selected;
+    $("library-search").value = "";
+    shelfFilter = "all";
+    if (route === "library") document.querySelector(".workspace-main").scrollTop = 0;
+  }
   const visibleBooks = inFolder(books, folders, folderView.selected);
   const last = resumableBook(
     filterBooks(visibleBooks, shelfFilter, $("library-search").value),
@@ -460,6 +469,7 @@ function renderLibrary() {
   );
   libraryView.render({
     books: visibleBooks,
+    folder: folders.find(f => f.id === folderView.selected)?.name,
     filter: shelfFilter,
     query: $("library-search").value,
     last: visibleBooks.some(book => book.id === last?.id) ? last : null,
@@ -468,6 +478,7 @@ function renderLibrary() {
     detail: (book) => chapterTitle(book, positions[book.id]?.index || 1),
   });
 }
+let jobFilter = "all";
 function renderJobs() {
   const entries = taskEntries(books, jobs);
   const running = entries.filter((job) => job.status === "running").length;
@@ -492,16 +503,42 @@ function renderJobs() {
         ? `${failed} 项任务待处理，点击查看`
         : "导入与处理任务",
   );
-  $("import-jobs").innerHTML =
-    entries
+  const groups = { all:entries, active:[], attention:[], ready:[] };
+  for (const job of entries) {
+    const group = job.status === "running" ? "active" : job.status === "ready" ? "ready" : "attention";
+    groups[group].push(job);
+  }
+  if (!groups[jobFilter].length) jobFilter = "all";
+  $("job-filters").hidden = !groups.active.length && !groups.attention.length;
+  for (const button of $("job-filters").children) {
+    const key = button.dataset.jobs;
+    button.hidden = !groups[key].length;
+    button.setAttribute("aria-pressed", String(jobFilter === key));
+    button.dataset.count = groups[key].length;
+  }
+  const shown = jobFilter === "all" ? [...groups.attention, ...groups.active, ...groups.ready] : groups[jobFilter];
+  const markup = shown
       .map(
         (job) =>
           `<article class="job-row"><span class="job-label ${escapeHTML(job.status)}">${job.status === "running" ? "处理中" : job.status === "error" ? "待处理" : job.status === "paused" ? "已暂停" : "可阅读"}</span><div class="job-copy"><strong>${escapeHTML(job.title)}</strong>${job.status === "ready" || !job.phase ? "" : `<p>${escapeHTML(job.phase)}</p>`}</div><div class="job-actions">${job.kind === "mineru" && job.status === "running" ? `<button class="secondary-button" data-pause-job="${escapeHTML(job.book)}">暂停</button>` : job.kind === "mineru" && ["paused", "error"].includes(job.status) ? `<button class="secondary-button" data-cloud="${escapeHTML(job.book)}" data-pages="${escapeHTML(formatPages(job.pages))}">继续任务</button>` : job.status === "error" && job.kind !== "selection" ? `<button class="secondary-button" data-retry="${escapeHTML(job.book)}">重新解析</button><button class="secondary-button" data-options="${escapeHTML(job.book)}">书籍设置</button>` : ""}${books.find((book) => book.id === job.book)?.type === "pdf" ? `<button class="secondary-button" data-process="${escapeHTML(job.book)}">文档处理</button>` : ""}<button class="secondary-button" data-read="${escapeHTML(job.book)}">阅读</button></div></article>`,
       )
       .join("") ||
     `<div class="empty-state still-water">${scene("anchorage")}暂无处理任务</div>`;
+  if (markup !== lastJobMarkup) {
+    lastJobMarkup = markup;
+    $("import-jobs").innerHTML = markup;
+  }
 }
+let lastJobMarkup;
+$("job-filters").onclick = event => {
+  const button = event.target.closest("[data-jobs]");
+  if (!button) return;
+  jobFilter = button.dataset.jobs;
+  renderJobs();
+  $("jobs-dialog").querySelector(".dialog-body").scrollTop = 0;
+};
 function openJobs() {
+  jobFilter = "all";
   renderJobs();
   $("jobs-dialog").showModal();
 }
@@ -519,7 +556,7 @@ function settingsMarkup(global) {
     `<label class="setting-row">${label}<select data-pref="${key}">${options.map(([value, title]) => `<option value="${value}" ${prefs[key] === value ? "selected" : ""}>${title}</option>`).join("")}</select></label>`;
   const range = (label, key, min, max, step, output, value = prefs[key]) =>
     `<label class="setting-range"><span>${label}<output data-output="${key}">${output}</output></span><input data-pref="${key}" type="range" min="${min}" max="${max}" step="${step}" value="${value}"></label>`;
-  return `<section class="settings-section"><h2>浏览方式</h2>${select(
+  return `<section data-tools class="settings-section"><h2>浏览方式</h2>${select(
     pdf ? "PDF 阅读" : !global && palm ? "掌上窗口" : "文字阅读",
     pdf ? "pdfMode" : !global && palm ? "palmMode" : "textMode",
     pdf
@@ -562,7 +599,7 @@ function settingsMarkup(global) {
           ["georgia", "Georgia"],
           ["system", "系统字体"],
         ])}${!global && palm ? range("字号偏好", "palmScale", 0.5, 2, 0.05, `${Math.round(prefs.palmScale * 100)}%`) : range("字号", "fontSize", 10.5, 42, 0.5, `${Number(prefs.fontSize.toFixed(1))} px`)}${range("行距", "lineHeight", 1.5, 2.4, 0.05, prefs.lineHeight.toFixed(2))}${global || !palm ? range("正文宽度", "textWidth", 480, 860, 20, `${prefs.textWidth} px`) : ""}</section>`
-  }${(global && desktop) || (!global && palm && native) ? `<section class="settings-section"><h2>掌上阅读</h2>${palm && native ? '<div class="window-sizes"><button class="secondary-button" data-window-size="compact">小巧</button><button class="secondary-button" data-window-size="standard">标准</button></div>' : ""}${
+  }${(global && desktop) || (!global && palm && native) ? `<section data-tools class="settings-section"><h2>掌上阅读</h2>${palm && native ? '<div class="window-sizes"><button class="secondary-button" data-window-size="compact">小巧</button><button class="secondary-button" data-window-size="standard">标准</button></div>' : ""}${
     global && desktop
       ? select("后台翻页", "palmKeys", [
           ["arrows", "⌃⌥⌘ ← / →"],
@@ -570,10 +607,12 @@ function settingsMarkup(global) {
           ["off", "关闭后台快捷键"],
         ])
       : ""
-  }</section>` : ""}${global ? `<section class="settings-section"><h2>常用工具</h2>${["pinnedTool1", "pinnedTool2"].map((key, index) => select(index ? "第二个入口" : "第一个入口", key, [["auto", "按书籍类别"], ["none", "不固定"], ["palm", "掌上阅读"], ["process", "文档处理"], ["focus", "专注阅读"], ["comparison", "对照阅读"]])).join("")}</section>` : reference ? "" : `<div class="settings-section"><button class="secondary-button" data-inherit ${!current || !Object.keys(bookPrefs[current.id] || {}).length ? "disabled" : ""}>恢复全局默认</button></div>`}`;
+  }</section>` : ""}${global ? `<section data-tools class="settings-section"><h2>常用工具</h2>${["pinnedTool1", "pinnedTool2"].map((key, index) => select(index ? "第二个入口" : "第一个入口", key, [["auto", "按书籍类别"], ["none", "不固定"], ["palm", "掌上阅读"], ["process", "文档处理"], ["focus", "专注阅读"], ["comparison", "对照阅读"]])).join("")}</section>` : reference ? "" : `<div class="settings-section"><button class="secondary-button" data-inherit ${!current || !Object.keys(bookPrefs[current.id] || {}).length ? "disabled" : ""}>恢复全局默认</button></div>`}`;
 }
 function renderSettings() {
-  $("global-settings").innerHTML = settingsMarkup(true);
+  const global = $("global-settings");
+  global.innerHTML = settingsMarkup(true);
+  $("reading-tools").replaceChildren(...global.querySelectorAll("[data-tools]"));
   $("quick-settings").innerHTML = settingsMarkup(false);
   $("sample-current").disabled = !appearanceSample?.text;
   markBookOverrides();
@@ -785,11 +824,9 @@ function persistReadingPreferences(changes) {
 function arrangeReaderTools() {
   if (!$("reader-more-tools")) return;
   const more = $("reader-more-tools");
-  const compact = ($("reader").clientWidth || innerWidth) <= 440;
-  more.append($("reading-mode"), $("book-options"), $("pin-current-page"));
+  const compact = ($("reader").clientWidth || innerWidth) <= 640;
   const source = $("source-pdf-open");
-  if (compact && source.parentElement !== more) more.append(source);
-  else if (!compact && source.parentElement === more) $("knowledge-open").before(source);
+  if (!compact && source.parentElement === more) $("knowledge-open").before(source);
   $("pin-current-page").hidden = current?.type !== "pdf";
   const tools = { palm: $("palm-open"), process: $("reader-process"), focus: $("focus-button"), comparison: $("comparison-open") };
   const needsPreparation = current?.type === "pdf" &&
@@ -798,8 +835,14 @@ function arrangeReaderTools() {
   const automatic = needsPreparation ? "process" : current?.shelf === "学习" ? "comparison" : "palm";
   const pinned = new Set(compact ? [] : [prefs.pinnedTool1, prefs.pinnedTool2].map(tool => tool === "auto" ? automatic : tool));
   tools.comparison.classList.toggle("compact-tool", pinned.has("comparison"));
-  for (const [name, button] of Object.entries(tools))
-    (pinned.has(name) ? $("reader-pinned-tools") : more).append(button);
+  // A resize can happen between pointerdown and click. Keep focused tools mounted.
+  const ordered = [[$("reader-pinned-tools"), Object.keys(tools).filter(name => pinned.has(name)).map(name => tools[name])],
+    [more, [$("reading-mode"), ...["focus","palm","process","comparison"].filter(name => !pinned.has(name)).map(name => tools[name]),
+      $("timer-start"), $("pin-current-page"), ...(compact ? [source] : []), $("book-options")]]];
+  for (const [host, items] of ordered)
+    items.forEach((button, index) => {
+      if (host.children[index] !== button) host.insertBefore(button, host.children[index] || null);
+    });
 }
 
 async function changePreference(key, value) {
@@ -833,7 +876,7 @@ async function changePreference(key, value) {
   retainedAnchor = anchor;
   Object.assign(prefs, changes);
   applyPreferences();
-  const settings = route === "reader" ? $("quick-settings") : $("global-settings");
+  const settings = route === "reader" ? $("quick-settings") : $("settings-view");
   settings.querySelectorAll(`[data-pref="${key}"]`).forEach((control) => {
     if (control.type === "checkbox") control.checked = !!value;
     else if (document.activeElement !== control) control.value = value;
@@ -1030,6 +1073,7 @@ function updateProgress(scrollAnchor) {
     current.type === "pdf"
       ? `${current.pageOffset !== null && location.index > current.pageOffset ? "书页 " + (location.index - current.pageOffset) : "PDF 第 " + location.index + " 页"} · ${title}`
       : title;
+  $("position-label").setAttribute("aria-label", `定位到${$("position-label").textContent}，已读${$("position-label").dataset.progress}`);
   const view = $("reading-viewport"),
     first = pagination ? pagination.page === 0 : view.scrollTop < 1,
     last = pagination
@@ -1045,7 +1089,8 @@ function updateProgress(scrollAnchor) {
     "aria-label",
     mode === "pages" ? "当前翻页阅读，切换为滚动" : "当前连续滚动，切换为翻页",
   );
-  $("reading-mode").title = mode === "pages" ? "翻页阅读" : "连续滚动";
+  $("reading-mode").dataset.action = mode === "pages" ? "切换为连续滚动" : "切换为翻页阅读";
+  $("reading-mode").title = $("reading-mode").dataset.action;
   if (readerReady) {
     const here = {
       ...location,
@@ -2578,6 +2623,8 @@ function onPageInput(event) {
 let lastWheel = 0,
   touchStart, lastSwipe = 0, chromeTapTimer;
 function attachPageGestures(target) {
+  if (target.nodeType === Node.DOCUMENT_NODE)
+    target.addEventListener("pointerdown", () => { $("reader-more").open = false; }, true);
   target.addEventListener("touchcancel", () => { touchStart = null; }, {passive:true});
   target.addEventListener("click", event => {
     clearTimeout(chromeTapTimer);
@@ -3327,6 +3374,7 @@ function showRoute(sourcePosition) {
         ? requested[0]
         : "library";
   if (route === "reader" && next !== "reader") {
+    $("reader-more").open = false;
     comments.clear();
     closePageDialog();
     setTocOpen(false, false);
@@ -3340,6 +3388,8 @@ function showRoute(sourcePosition) {
     setReaderSettingsOpen(false);
     clearSelection();
   }
+  if (route === "source" && next !== "source") bookSource.leave();
+  const section = workspace.enter(next, requested[1], current?.id);
   route = next;
   prefs = validatePreferences(readingPreferences(globalPrefs, bookPrefs, current, next === "reader"));
   applyPreferences();
@@ -3374,9 +3424,10 @@ function showRoute(sourcePosition) {
     if (requested[0] === "imports") openJobs();
     if (next === "settings") {
       renderSettings();
-      serviceSettings.show(requested[1]);
-      if (requested[1] === "data") dataSettings.show();
-      if (requested[1] === "source") bookSourceSettings.show();
+      document.title = $("settings-title").textContent + " · 设置 · 页间";
+      serviceSettings.show(section);
+      if (section === "data") dataSettings.show();
+      if (section === "source") bookSourceSettings.show();
     }
   }
 }
@@ -3764,10 +3815,18 @@ function handleKeydown(event) {
     if (event.target.closest?.(".reader-more[open]")) { closeReaderMore(); return; }
     if (margins.active) { margins.close(); return; }
     if (route === "library") {
+      const menu = document.querySelector(".library-management[open]");
+      if (menu) {
+        menu.open = false;
+        menu.querySelector("summary").focus({preventScroll:true});
+        return;
+      }
       $("library-search").value = "";
       shelfFilter = "all";
       renderLibrary();
+      return;
     }
+    if (route !== "reader") return;
     setTocOpen(false);
     setReaderSettingsOpen(false);
     $("question-panel").hidden = true;
@@ -3787,7 +3846,8 @@ function handleKeydown(event) {
       setTocOpen(true);
       $("toc-tab").click();
       $("toc-search").focus();
-    } else if (route === "library") $("library-search").focus();
+    } else if (route === "source") bookSource.focusSearch();
+    else if (route === "library") $("shelf-find").click();
     else {
       window.addEventListener("hashchange", () => $("library-search").focus(), {
         once: true,
@@ -4081,12 +4141,21 @@ $("sample-source").onchange = event => {
     node.textContent = actual ? appearanceSample.text : sampleContent.paragraphs[index];
   });
 };
-$("library-search").addEventListener("input", renderLibrary);
+$("shelf-find").onclick = () => {
+  document.querySelector(".workspace-main").scrollTop = 0;
+  $("library-search").focus({preventScroll:true});
+};
+$("library-search").addEventListener("input", () => {
+  document.querySelector(".workspace-main").scrollTop = 0;
+  renderLibrary();
+});
 $("shelf-filters").addEventListener("click", (event) => {
   const button = event.target.closest("[data-filter]");
   if (button) {
+    const scroller = document.querySelector(".workspace-main");
     shelfFilter = button.dataset.filter;
     renderLibrary();
+    scroller.scrollTop = 0;
   }
 });
 $("empty-action").onclick = () => {
@@ -4145,6 +4214,15 @@ function toggleToc(open) {
   }
 }
 $("toc-toggle").onclick = () => toggleToc(!$("reader-aside").open);
+$("position-label").onclick = () => {
+  if (!$("reader-aside").open) toggleToc(true);
+  $("toc-tab").click();
+  $("toc-search").value = "";
+  $("toc-search").dispatchEvent(new Event("input"));
+  const active = $("toc-list").querySelector(".active");
+  active?.scrollIntoView({block:"center"});
+  (active || $("toc-search")).focus({preventScroll:true});
+};
 $("toc-close").onclick = () => toggleToc(false);
 $("reader-aside").addEventListener("cancel", event => {
   event.preventDefault();
@@ -4234,7 +4312,7 @@ function setReaderSettingsOpen(open) {
   $("reader-settings-open").setAttribute("aria-expanded", String(open));
   if (open) {
     margins.close(false, false);
-    setTocOpen(false);
+    if (!canDockToc()) setTocOpen(false);
     renderSettings();
     $("reader-settings-close").focus();
   } else if (restoreFocus) $("reader-settings-open").focus();
@@ -4242,21 +4320,40 @@ function setReaderSettingsOpen(open) {
 $("reader-settings-open").onclick = () => setReaderSettingsOpen($("reader-settings").hidden);
 $("reader-settings-close").onclick = () => setReaderSettingsOpen(false);
 $("palm-settings").onclick = () => setReaderSettingsOpen($("reader-settings").hidden);
+function previewJump() {
+  const chapter = $("page-dialog").dataset.jump === "chapter";
+  const input = $("page-jump-input");
+  const number = input.valueAsNumber;
+  $("jump-preview").textContent = chapter && input.validity.valid ? chapterTitle(current, number) : "";
+  if (input.validity.valid) $("jump-range").value = number;
+}
+function setJumpMode(mode) {
+  const chapter = mode === "chapter", pdf = current.type === "pdf";
+  const total = chapter ? count(current) : pagination.count;
+  $("page-dialog").dataset.jump = mode;
+  $("jump-modes").hidden = !pagination || pdf;
+  for (const button of $("jump-modes").children)
+    button.setAttribute("aria-pressed", String(button.dataset.jump === mode));
+  $("page-jump-label").textContent = pdf ? "PDF 文件页序" : chapter ? "章节序号" : "本章页码";
+  const input = $("page-jump-input");
+  input.setAttribute("aria-label", chapter && !pdf ? "目标章节" : "目标页码");
+  input.max = $("jump-range").max = total;
+  input.value = chapter ? location.index : pagination.page + 1;
+  $("jump-range").hidden = total < 2;
+  $("page-jump-total").textContent = `共 ${total} ${pdf || !chapter ? "页" : "章"}`;
+  previewJump();
+}
+$("jump-modes").onclick = event => {
+  if (event.target.dataset.jump) setJumpMode(event.target.dataset.jump);
+};
+$("page-jump-input").oninput = previewJump;
+$("jump-range").oninput = () => {
+  $("page-jump-input").value = $("jump-range").value;
+  previewJump();
+};
 function openPageDialog() {
   if (!readerReady) return;
-  const total = pagination?.count || count(current);
-  $("page-jump-label").textContent =
-    current.type === "pdf"
-      ? "PDF 文件页序"
-      : pagination
-        ? "本章页码"
-        : "章节序号";
-  $("page-jump-input").max = total;
-  $("page-jump-input").value = pagination
-    ? pagination.page + 1
-    : location.index;
-  $("page-jump-total").textContent =
-    `共 ${total} ${current.type === "pdf" || pagination ? "页" : "章"}`;
+  setJumpMode(pagination ? "page" : "chapter");
   const dialog = $("page-dialog");
   if (typeof dialog.showPopover === "function") dialog.showPopover();
   else dialog.showModal();
@@ -4276,7 +4373,7 @@ $("page-jump-form").onsubmit = (event) => {
   event.preventDefault();
   const page = Number($("page-jump-input").value);
   closePageDialog();
-  if (pagination) {
+  if (pagination && $("page-dialog").dataset.jump === "page") {
     history.push(snapshot());
     retainedAnchor = null;
     location.fragment = "";
@@ -4615,6 +4712,28 @@ function closeReaderMore() {
   const more = $("reader-more");
   more.open = false;
   more.querySelector("summary").focus({ preventScroll: true });
+}
+$("reader-more").addEventListener("keydown", event => {
+  if (!["ArrowDown","ArrowUp","Home","End"].includes(event.key)) return;
+  const menu = $("reader-more");
+  menu.open = true;
+  const items = [...$("reader-more-tools").querySelectorAll("button:enabled")].filter(b => b.getClientRects().length);
+  if (!items.length) return;
+  event.preventDefault();
+  const index = items.indexOf(document.activeElement);
+  const last = event.key === "End" || (event.key === "ArrowUp" && index < 0);
+  const target = event.key === "Home" ? 0 : last ? items.length - 1 :
+    (index + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
+  items[target].focus();
+});
+document.addEventListener("pointerdown", event => {
+  for (const popup of document.querySelectorAll(".library-management[open],.reader-more[open]"))
+    if (!popup.contains(event.target)) popup.open = false;
+}, true);
+for (const popup of document.querySelectorAll(".library-management,.reader-more")) {
+  popup.addEventListener("focusout", event => {
+    if (event.relatedTarget && !popup.contains(event.relatedTarget)) popup.open = false;
+  });
 }
 $("reader-more-tools").addEventListener("click", event => {
   if ($("reader-more").open && event.target.closest("button")) closeReaderMore();

@@ -1,12 +1,13 @@
 // Requires an isolated authored demo library; changes sample reading positions.
-const { webkit } = require('playwright');
+const { webkit, chromium } = require('playwright');
 const assert = require('node:assert/strict');
 
 (async () => {
   const base = process.argv[2];
   assert(base);
   assert.equal((await (await fetch(base + '/api/formats')).json()).demo, true, 'Use an isolated authored demo library');
-  const browser = await webkit.launch();
+  const engine = process.argv[3] || 'webkit';
+  const browser = await { webkit, chromium }[engine].launch();
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 960 } });
     const errors = [], referenceWrites = [], referenceChapters = [];
@@ -68,6 +69,7 @@ const assert = require('node:assert/strict');
     if (!await page.locator('#comparison-open').isVisible()) await page.locator('#reader-more summary').click();
     await page.locator('#comparison-open').click();
     await page.locator('.comparison-loading').waitFor({ state: 'hidden', timeout: 45000 });
+    await page.locator('.comparison-pane').waitFor({state:'visible'});
     const rectangle = await page.locator('.comparison-pane').boundingBox();
     assert(rectangle.y === 0 && rectangle.width === 700 && rectangle.height >= 800);
     const reference = page.frames().find(frame => frame.url().includes('mode=reference'));

@@ -34,7 +34,7 @@
 | --- | --- |
 | ![暮蓝纸面上的原书公式与表格，湖岸留在页外](screenshots/reader-epub.png) | ![夜间阅读时的月亮、石桥与窗灯](screenshots/reader-night.png) |
 
-「设置 → 阅读」可调整全局默认值。阅读时打开 **Aa → 阅读装饰**，可以单独设置当前书。按 **F** 进入[专注模式](screenshots/reader-focus.png)，按 **Esc** 返回。
+开发版在「设置 → 外观与排版」调整全局默认值。阅读时打开 **Aa → 阅读装饰**，可以单独设置当前书。按 **F** 进入[专注模式](screenshots/reader-focus.png)，按 **Esc** 返回。
 
 | 全局排版样张 | 单本书阅读设置 |
 | --- | --- |

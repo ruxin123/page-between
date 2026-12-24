@@ -158,7 +158,7 @@ export function createLibraryView(doc) {
   function createCard() {
     const card = doc.createElement("article");
     card.className = "library-book";
-    card.innerHTML = `<button class="cover-open"></button><button class="book-more icon-button">${icon("more")}</button><div class="book-card-foot"><div class="book-card-copy"><h3><a></a></h3><p></p><div class="book-tags"><span class="book-format"></span><span class="book-tag-separator" aria-hidden="true">·</span><span class="book-status"></span><span class="book-read-progress"></span></div><button class="book-process" hidden>文档处理</button><div class="book-source-actions"><a data-partial-book hidden></a><button type="button" data-update-novel hidden>更新章节</button><a data-new-chapters hidden>阅读新章</a></div></div><button class="shelf-star">${icon("star")}</button></div>`;
+    card.innerHTML = `<button class="cover-open"></button><button class="book-more icon-button">${icon("more")}</button><div class="book-card-foot"><div class="book-card-copy"><h3><a></a></h3><p></p><div class="book-tags"><span class="book-format"></span><span class="book-tag-separator" aria-hidden="true">·</span><span class="book-status"></span><span class="book-read-progress"></span></div><button class="book-process" hidden>文档处理</button><div class="book-source-actions"><a data-partial-book hidden></a><button type="button" data-update-novel hidden>更新章节</button><a data-new-chapters hidden>阅读新章</a></div></div><div class="list-position"><span></span><small></small></div><button class="shelf-star">${icon("star")}</button></div>`;
     return card;
   }
   function updateCard(card, book) {
@@ -231,6 +231,8 @@ export function createLibraryView(doc) {
         card.contains(doc.activeElement),
       );
       const selected = filterBooks(books, filter, query);
+      $("library-title").textContent = state.folder || "书库";
+      $("library-title").title = state.folder || "";
       $("library-summary").textContent = `${selected.length} 本`;
       reconcileCards(
         $("library-grid"),
@@ -243,6 +245,10 @@ export function createLibraryView(doc) {
           const fraction = progress(book);
           const percentage = Math.round(fraction * 100);
           card.querySelector(".book-read-progress").textContent = fraction > 0 ? `${percentage}%` : "";
+          const position = card.querySelector(".list-position");
+          position.querySelector("span").textContent = positions[book.id] ? detail(book) : "";
+          position.querySelector("small").textContent = positions[book.id] ? percentage + "%" : "未读";
+          position.toggleAttribute("data-started", !!positions[book.id]);
           card.style.setProperty("--read", percentage + "%");
         },
       );
@@ -273,8 +279,8 @@ export function createLibraryView(doc) {
             ? $("empty-action")
             : doc.querySelector(`[data-filter="${filter}"]`))
         )?.focus({ preventScroll: true });
-      const last = state.last || selected.find(book => !book.processing || book.processing === "ready");
-      $("continue-reading").hidden = !!query.trim() || !last;
+      const last = state.last || (!state.folder && filter === "all" && selected.find(book => !book.processing || book.processing === "ready"));
+      $("continue-reading").hidden = !!query.trim() || !last || filter !== "all";
       if (last) {
         const fraction = progress(last),
           description = detail(last);

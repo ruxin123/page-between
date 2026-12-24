@@ -62,7 +62,7 @@ async function ready(page) {
       document.body.dataset.view === "reader" &&
       document.querySelector("#reading-viewport")?.getAttribute("aria-busy") ===
         "false" &&
-      !document.querySelector("#ai-open").disabled &&
+      !document.querySelector("#knowledge-open").disabled &&
       document.querySelector("#reader-loading").hidden,
   );
 }
@@ -117,7 +117,7 @@ async function chapterJumps(browser, failures) {
   for (const mode of ["pages", "scroll"]) {
     for (const book of ["demo-b", "demo-a", "demo-c"]) {
       await api("/api/state", {
-        prefs: { textMode: mode, pdfMode: mode },
+        bookPrefs: { [book]: { textMode: mode, pdfMode: mode, tocOpen:true } },
         positions: {
           [book]: {
             index: 1,
@@ -435,6 +435,7 @@ async function chapterJumps(browser, failures) {
     await active(page, "part-2");
     assert.equal(await pageIndex(page), beforeJump);
     await page.locator("#toc-tab").click();
+    await page.locator("#reader-more summary").click();
     await page.locator("#reading-mode").click();
     await page.waitForFunction(
       () =>
@@ -623,6 +624,7 @@ async function chapterJumps(browser, failures) {
     await api("/api/books/" + book.id, { onShelf: book.onShelf });
     await api("/api/state", {
       prefs: original.prefs,
+      bookPrefs: Object.fromEntries(["demo-a","demo-b","demo-c"].map(id => [id, original.bookPrefs?.[id] || null])),
       positions: Object.fromEntries(
         Object.entries(original.positions || {}).map(([id, position]) => [
           id,

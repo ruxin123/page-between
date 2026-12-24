@@ -7,34 +7,6 @@ import { escapeHTML } from "/ui/shared.mjs";
 export function createServiceSettings({ document, api, post, toast }) {
   const $ = (id) => document.getElementById(id);
   let saved, loading;
-  const tabs = [...document.querySelectorAll("[data-settings-tab]")];
-  let lastService = "ai";
-  for (const group of document.querySelectorAll("[data-settings-group]")) {
-    group.onclick = () => { window.location.hash = "#/settings/" + (group.dataset.settingsGroup === "services" ? lastService : group.dataset.settingsGroup); };
-  }
-  for (const tab of tabs) {
-    tab.onclick = () => {
-      window.location.hash = "#/settings/" + tab.dataset.settingsTab;
-    };
-    tab.onkeydown = (event) => {
-      const visible = tabs.filter(item => !item.hidden && !item.parentElement.hidden);
-      const index = visible.indexOf(tab);
-      const target =
-        event.key === "ArrowRight"
-          ? (index + 1) % visible.length
-          : event.key === "ArrowLeft"
-            ? (index + visible.length - 1) % visible.length
-            : event.key === "Home"
-              ? 0
-              : event.key === "End"
-                ? visible.length - 1
-                : -1;
-      if (target < 0) return;
-      event.preventDefault();
-      visible[target].click();
-      visible[target].focus();
-    };
-  }
   function render(service) {
     const config = saved.services[service],
       ai = service === "ai";
@@ -157,24 +129,7 @@ export function createServiceSettings({ document, api, post, toast }) {
     }
   }
   async function show(section = "reading") {
-    if (
-      !["reading", "ai", "translation", "mineru", "data", "source"].includes(
-        section,
-      )
-    )
-      section = "reading";
-    const group = section === "reading" || section === "data" ? section : "services";
-    if (group === "services") lastService = section;
-    $("settings-service-tabs").hidden = group !== "services";
-    for (const button of document.querySelectorAll("[data-settings-group]"))
-      button.setAttribute("aria-current", String(button.dataset.settingsGroup === group));
-    for (const tab of tabs) {
-      const selected = tab.dataset.settingsTab === section;
-      tab.setAttribute("aria-selected", String(selected));
-      tab.tabIndex = selected ? 0 : -1;
-      $("settings-" + tab.dataset.settingsTab).hidden = !selected;
-    }
-    if (["reading", "data", "source"].includes(section) || saved) return;
+    if (!["ai", "translation", "mineru"].includes(section) || saved) return;
     if (!loading)
       loading = (async () => {
         $("settings-load-status").textContent = "读取设置…";

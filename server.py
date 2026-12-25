@@ -1567,7 +1567,7 @@ class Handler(SimpleHTTPRequestHandler):
                             "updatedAt", 0
                         ):
                             state["positions"][ident] = position
-                    for field in ["bookmarks", "lastBook", "schema"]:
+                    for field in ["bookmarks", "lastBook", "schema", "fanqieFeed"]:
                         if field in payload:
                             state[field] = payload[field]
                     changes = payload.get("bookmarkChanges", {})

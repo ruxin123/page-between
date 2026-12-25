@@ -432,6 +432,7 @@ def discover(group, category, board, offset=0):
         categories = [
             {"id": choice["id"], "name": choice["name"]} for choice in choices
         ]
+        names = {str(item["id"]): item["name"] for item in categories}
         rows = []
         for place, book in enumerate(rank.get("book_list") or [], start=offset + 1):
             ident = str(book["bookId"])
@@ -453,7 +454,8 @@ def discover(group, category, board, offset=0):
                         "cover": cover_link(book.get("thumbUri")),
                         "words": word_count(book.get("wordNumber")),
                         "serial": serial_status(book.get("creationStatus")),
-                        "category": title_text(book.get("category")),
+                        "category": title_text(book.get("category"))
+                        or names.get(str(book.get("curent_category_id") or category), ""),
                     }
                 )
         total = word_count(rank.get("total_num")) or 0

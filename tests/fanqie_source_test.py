@@ -462,21 +462,22 @@ class FanqieSource(unittest.TestCase):
 
     def test_rank_rotation_paginates_within_the_selected_category_and_wraps(self):
         def state(path, *, rank, params):
-            self.assertEqual(path, "/rank/1_2_1014")
+            self.assertEqual(path, "/rank/1_2_1014" if params else "/rank/1_2")
             self.assertTrue(rank)
             offset = params["offset"] if params else 0
             return {
                 "rank": {
                     "total_num": 20,
-                    "rankCategoryTypeList": {"male": []},
+                    "rankCategoryTypeList": {"male": [{"id": "1014", "name": "悬疑脑洞"}]},
                     "book_list": [
-                        {"bookId": str(int(BOOK_ID) + offset), "bookName": "示例"}
+                        {"bookId": str(int(BOOK_ID) + offset), "bookName": "示例", "curent_category_id": 1014}
                     ],
                 }
             }, False
 
         with patch.object(source, "page_state", side_effect=state):
-            first = source.discover("1", "1014", "2")
+            first = source.discover("1", "", "2")
+            self.assertEqual(first["rows"][0]["category"], "悬疑脑洞")
             second = source.discover("1", "1014", "2", first["next_offset"])
             self.assertNotEqual(first["rows"][0]["ref"], second["rows"][0]["ref"])
             self.assertEqual(first["rows"][0]["rank"], 1)

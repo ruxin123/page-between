@@ -27,6 +27,8 @@ const paths = {
   shelf: "M4 4v16h16V4M4 13h16M8 5v8M12 7v6M16 5v8",
   import: "M12 3v12M7 10l5 5 5-5M4 16v5h16v-5",
   plus: "M12 5v14M5 12h14",
+  heart: "M12 21 3.5 12.2C-1.5 6.4 6 0 12 6.3 18 0 25.5 6.4 20.5 12.2Z",
+  dismiss: "M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0M8 12h8",
   minus: "M5 12h14",
   search: "M21 21l-5-5M10 17a7 7 0 1 0 0-14 7 7 0 0 0 0 14",
   settings: "M4 7h16M4 17h16M8 4v6M16 14v6",

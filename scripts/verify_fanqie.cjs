@@ -48,7 +48,7 @@ const { webkit, chromium } = require("playwright");
       const q = route.request().postDataJSON();
       calls.push(q);
       if (q.operation === "discover") {
-        const rows = Array.from({length:30}, (_,i) => ({rank:i+1, ref, title:q.board+" "+(i+1), author:"演示作者", audience:"13万人在读"}));
+        const rows = Array.from({length:30}, (_,i) => ({rank:i+1, ref:ref+i, title:q.board+" "+(i+1), author:"演示作者", audience:"13万人在读"}));
         return route.fulfill({json:{rows,categories:[],next_offset:null}});
       }
       errors.push("Unexpected book source call: " + q.operation);
@@ -89,8 +89,9 @@ const { webkit, chromium } = require("playwright");
       return route.fulfill({json:{quote:i===null ? "" : paragraph(chapter,i),rows,saved:rows.length,count:chapter ? 0 : 243}});
     });
     await page.goto(base + "/#/source");
-    await find(".ranked-book").first().waitFor();
-    assert.equal(calls[0].board,"recommend");
+    await find(".feed-book").first().waitFor();
+    await find('[data-board="recommend"]').click();
+    await find(".novel-chart").waitFor();
     assert.equal(await find(".ranked-book:visible").count(),8);
     await find("[data-rank-expand]").click();
     assert.equal(await find(".ranked-book:visible").count(),30);

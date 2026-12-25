@@ -1,3 +1,4 @@
+import { createFanqieFeed } from "./fanqie-feed.mjs";
 import { paperFilters, paperRow, paperDetail } from "./papers.mjs";
 import { scene } from "./lake.mjs";
 import { jacket } from "./jacket.mjs";
@@ -16,14 +17,16 @@ const novelFacts = row => ratingBadge(row.rating) + [wordsLabel(row.words), seri
 const providers = [
   ["fanqie", "番茄小说", "pages"], ["arxiv", "arXiv 论文", "scroll"], ["zlibrary", "Z-Library", "library"],
 ];
-const boards = [["recommend", "推荐榜"], ["finished", "完本榜"], ["peak", "巅峰榜"], ["1", "新书榜"], ["2", "阅读榜"]];
-const rankEntry = (row, index) => `<button class="source-result ranked-book" data-index="${index}">
-  <span class="rank-number" aria-label="第 ${row.rank} 名">${String(row.rank).padStart(2, "0")}</span>
-  ${sourceCover(row)}
+const boards = [["feed", "为你推荐"], ["recommend", "推荐榜"], ["finished", "完本榜"], ["peak", "巅峰榜"], ["1", "新书榜"], ["2", "阅读榜"]];
+const chartFacts = row => ratingBadge(row.rating) + esc(row.audience || wordsLabel(row.words) || serialLabel(row.serial));
+const bookCopy = row => `${sourceCover(row)}
   <span class="rank-copy"><strong>${esc(row.title)}</strong>
     <small>${esc([row.author, row.category].filter(Boolean).join(" · "))}</small>
-    <small data-novel-facts>${ratingBadge(row.rating)}${esc(row.audience || wordsLabel(row.words))}</small>
-  </span>
+    <small data-novel-facts>${chartFacts(row)}</small>
+  </span>`;
+const rankEntry = (row, index) => `<button class="source-result ranked-book" data-index="${index}">
+  <span class="rank-number" data-rank="${row.rank}" aria-label="第 ${row.rank} 名">${String(row.rank).padStart(2, "0")}</span>
+  ${bookCopy(row)}
 </button>`;
 
 const choice = (attributes, options) => `<div class="source-choice"><select ${attributes}>${options}</select></div>`;
@@ -40,7 +43,7 @@ export function metadataHTML(detail) {
   return `${metadata}${detail.description ? `<section class="source-description"><h2>${detail.description_truncated ? "简介节选" : "简介"}</h2><p>${esc(detail.description)}</p></section>` : ""}`;
 }
 
-export function createBookSource({ api, post, refresh }) {
+export function createBookSource({ api, post, refresh, library, saveFeed, toast }) {
   const page = document.getElementById("book-source-view");
   const rail = document.getElementById("source-navigation");
   const scroller = page.closest(".workspace-main");
@@ -77,12 +80,14 @@ export function createBookSource({ api, post, refresh }) {
         <button type="button" data-rank-expand class="source-refresh" hidden></button>
         <button type="button" data-rank-next class="source-refresh" hidden>${icon("refresh")}<span>换一批</span></button>
       </div>
-      <div class="filter-chips source-rank-controls" role="group" aria-label="推荐筛选">
+      <div class="filter-chips source-rank-controls" role="group" aria-label="榜单筛选">
         ${choice('data-rank-group aria-label="频道"', '<option value="1">男生频道</option><option value="0">女生频道</option>')}
-        ${choice('data-rank-category aria-label="题材"', '<option value="">全部题材</option>')}
+        ${choice('data-rank-category aria-label="题材"', '<option value="">默认题材</option>')}
       </div>
     </div><button type="button" data-return-rank class="secondary-button" hidden>${icon("back")}返回推荐</button>
-    <div class="source-results-heading" hidden><p data-status role="status" aria-live="polite"></p><button type="button" class="secondary-button" data-search-retry hidden>重试</button>${native ? '<button type="button" data-source-web class="secondary-button" hidden>打开书源网页</button>' : ''}</div><div class="source-browser"><div data-results></div></div><button data-more hidden class="secondary-button">更多结果</button></div><article data-detail-page class="source-detail-page" hidden><div class="detail-nav">
+    <div class="source-results-heading" hidden><p data-status role="status" aria-live="polite"></p><button type="button" class="secondary-button" data-search-retry hidden>重试</button>${native ? '<button type="button" data-source-web class="secondary-button" hidden>打开书源网页</button>' : ''}</div><div class="source-browser"><div data-results></div></div><button data-more hidden class="secondary-button">更多结果</button>
+    <div data-feed-end hidden><span role="status"></span><button class="secondary-button">加载更多</button></div>
+    </div><article data-detail-page class="source-detail-page" hidden><div class="detail-nav">
       <a class="source-back" href="#/source">${icon("back")}<span data-source-back>返回搜索结果</span></a>
       <div data-siblings hidden><button class="icon-button" data-step="-1" aria-label="上一个结果">${icon("back")}</button><span></span><button class="icon-button" data-step="1" aria-label="下一个结果">${icon("forward")}</button></div>
     </div><div data-detail></div><p data-detail-status role="status" aria-live="polite"></p></article>`;
@@ -130,14 +135,87 @@ export function createBookSource({ api, post, refresh }) {
   const rankNext = $("[data-rank-next]");
   const results = $("[data-results]");
   const expand = $("[data-rank-expand]");
-  let nextRankOffset, board = "recommend", expanded = false;
-  const isMall = () => !["1", "2"].includes(board);
+  let nextRankOffset, board = "feed", expanded = false;
+  const isMall = () => ["recommend", "finished", "peak"].includes(board);
+  const inFeed = () => browsing && board === "feed";
+  const feed = createFanqieFeed({
+    request: query => post("/api/book-source/query", { operation: "discover", provider: "fanqie", ...query }),
+    library,
+    save: value => saveFeed(value).catch(() => toast("推荐偏好保存失败", { kind: "error" })),
+  });
+  const feedEnd = $("[data-feed-end]");
+  let feedMore = true, feedError = "";
+  function feedEntry(row, index) {
+    return `<div class="feed-book">
+      <button class="source-result ranked-book" data-index="${index}">${bookCopy(row)}</button>
+      <div class="feed-actions">
+        <button class="icon-button" data-like aria-label="喜欢《${esc(row.title)}》" title="喜欢" aria-pressed="${feed.liked(row.ref)}">${icon("heart")}</button>
+        <button class="icon-button" data-hide aria-label="对《${esc(row.title)}》不感兴趣" title="不感兴趣">${icon("dismiss")}</button>
+      </div>
+    </div>`;
+  }
+  const observer = new IntersectionObserver(entries => {
+    if (entries.some(e => e.isIntersecting) && inFeed() && !page.hidden && !$("[data-catalog]").hidden &&
+        !rankNext.hasAttribute("aria-busy") && feedMore && !feedError && rows.length) loadFeed(true);
+  }, {root: scroller, rootMargin: "0px 0px 220px"});
+  function feedFooter(loading = false) {
+    observer.disconnect();
+    feedEnd.hidden = !inFeed() || !rows.length;
+    if (feedEnd.hidden) return;
+    feedEnd.querySelector("span").textContent = loading ? "正在加载…" : feedError || (feedMore ? "" : "已看完");
+    const next = feedEnd.querySelector("button");
+    next.hidden = loading || !feedMore;
+    next.textContent = feedError ? "重试" : "加载更多";
+    if (!next.hidden && !feedError) observer.observe(feedEnd);
+  }
+  feedEnd.querySelector("button").onclick = () => loadFeed(true);
+  async function loadFeed(append) {
+    const version = ++revision;
+    rankNext.hidden = !rows.length;
+    rankNext.setAttribute("aria-disabled", "true");
+    rankNext.setAttribute("aria-busy", "true");
+    feedError = "";
+    feedFooter(true);
+    status(rows.length ? "" : "正在加载推荐…");
+    try {
+      const batch = await feed.next(() => revision === version);
+      if (version !== revision) return;
+      feedMore = batch.more;
+      if (!batch.rows.length && feedMore) {
+        feedError = "暂时没有新推荐";
+        if (rows.length && !append) toast(feedError);
+      }
+      if (append && batch.rows.length) {
+        results.insertAdjacentHTML("beforeend", batch.rows.map((row, i) => feedEntry(row, rows.length + i)).join(""));
+        rows.push(...batch.rows);
+      } else if (batch.rows.length || !rows.length) {
+        rows = batch.rows;
+        listScroll = scroller.scrollTop = 0;
+        renderRows("暂无推荐");
+      }
+      status("");
+    } catch (error) {
+      if (version !== revision) return;
+      if (rows.length) {
+        feedError = error.message;
+        if (!append) toast(error.message, { kind: "error" });
+      } else status(error.message, true);
+    } finally {
+      if (version === revision) {
+        rankNext.removeAttribute("aria-disabled");
+        rankNext.removeAttribute("aria-busy");
+        rankNext.hidden = !feedMore || (!rows.length && !feedError);
+        feedFooter();
+      }
+    }
+  }
   function showRanks() {
     expand.hidden = rows.length <= 8 || !isMall();
     expand.setAttribute("aria-expanded", String(expanded));
     expand.innerHTML = (expanded ? "收起榜单" : "完整榜单") + icon(expanded ? "down" : "forward");
-    results.style.setProperty("--rank-rows", Math.ceil((expanded ? rows.length : Math.min(rows.length, 8)) / 2));
-    [...results.children].forEach((item, i) => { item.hidden = !expanded && i >= 8; });
+    const count = expanded || !isMall() ? rows.length : Math.min(rows.length, 8);
+    results.style.setProperty("--rank-rows", Math.ceil(count / 2));
+    [...results.children].forEach((item, i) => { item.hidden = i >= count; });
   }
   expand.onclick = () => { expanded = !expanded; showRanks(); };
   for (const button of page.querySelectorAll("[data-board]")) {
@@ -269,16 +347,18 @@ export function createBookSource({ api, post, refresh }) {
     if (sourceWeb) sourceWeb.hidden = !failed || searchForm.elements.provider.value !== "zlibrary";
   };
   function rowMarkup(items, empty) {
-    if (browsing && isMall() && items.length) return items.map(rankEntry).join("");
+    if (browsing && items.length) return items.map(inFeed() ? feedEntry : rankEntry).join("");
     if (isArxiv() && items.length) return items.map(paperRow).join("");
     return items.length ? items.map((row, index) => isNovel(row)
-      ? `<button class="source-result source-novel" data-index="${index}">${sourceCover(row)}<span class="source-novel-copy"><strong>${Number.isInteger(row.rank) ? `<span class="source-place" aria-label="第 ${row.rank} 名">${String(row.rank).padStart(2, "0")}</span>` : ""}${esc(row.title)}</strong><small>${esc([row.author, row.category].filter(Boolean).join(" · "))}</small><small data-novel-facts>${novelFacts(row)}</small></span></button>`
+      ? `<button class="source-result source-novel" data-index="${index}">${sourceCover(row)}<span class="source-novel-copy"><strong>${esc(row.title)}</strong><small>${esc([row.author, row.category].filter(Boolean).join(" · "))}</small><small data-novel-facts>${novelFacts(row)}</small></span></button>`
       : `<button class="source-result" data-index="${index}">${sourceCover(row)}<span><strong>${esc(row.title || "未命名")}</strong><small>${esc([row.author, row.publisher, row.year].filter(Boolean).join(" · "))}</small><small>${esc([row.language, row.pages ? row.pages + " 页" : "", row.format?.toUpperCase(), row.size_mb ? row.size_mb + " MB" : ""].filter(Boolean).join(" · "))}</small></span><span>›</span></button>`).join("") : empty ? `<div class="empty-state still-water">${scene("buoy")}${esc(empty)}</div>` : "";
   }
   function renderRows(empty = "未找到书籍", prepared = null) {
-    const ranked = browsing && isMall() && rows.length > 0;
+    const ranked = browsing && !inFeed() && rows.length > 0;
+    results.classList.toggle("novel-feed", inFeed() && rows.length > 0);
+    expand.hidden = !ranked;
     results.classList.toggle("novel-chart", ranked);
-    results.classList.toggle("source-novel-grid", !ranked && isFanqie() && rows.length > 0);
+    results.classList.toggle("source-novel-grid", !browsing && isFanqie() && rows.length > 0);
     if (!prepared) {
       results.innerHTML = rowMarkup(rows, empty);
       if (ranked) showRanks();
@@ -329,7 +409,7 @@ export function createBookSource({ api, post, refresh }) {
         Object.assign(row, fact);
         const card = $(`[data-results] [data-index="${index}"]`);
         if (!card) continue;
-        card.querySelector("[data-novel-facts]").innerHTML = novelFacts(row);
+        card.querySelector("[data-novel-facts]").innerHTML = browsing ? chartFacts(row) : novelFacts(row);
         if (row.cover !== previousCover && !card.querySelector("img")) {
           const cover = card.querySelector(".source-cover");
           cover.classList.remove("source-cover-pending");
@@ -342,36 +422,42 @@ export function createBookSource({ api, post, refresh }) {
     if (!rotating) listScroll = scroller.scrollTop = 0;
     browsing = true;
     cursor = undefined;
-    const version = ++revision;
     expanded = false;
     expand.hidden = true;
     for (const button of page.querySelectorAll("[data-board]"))
       button.setAttribute("aria-pressed", String(button.dataset.board === board));
-    $("[data-discovery] .source-rank-controls").hidden = isMall();
+    $("[data-discovery] .source-rank-controls").hidden = isMall() || inFeed();
     const group = $("[data-rank-group]"), category = $("[data-rank-category]");
     $("[data-discovery]").hidden = false;
-    $("[data-source-back]").textContent = "返回推荐";
+    $("[data-source-back]").textContent = inFeed() ? "返回推荐" : "返回榜单";
     $("[data-return-rank]").hidden = true;
     moreButton.hidden = true;
     searchButton.disabled = moreButton.disabled = false;
-    rankNext.setAttribute("aria-disabled", "true");
-    rankNext.setAttribute("aria-busy", "true");
     if (!rotating) {
       nextRankOffset = undefined;
       rankNext.hidden = true;
       rows = [];
       renderRows("");
     }
-    status(rotating ? "" : "正在加载推荐…");
+    if (inFeed()) return loadFeed(false);
+    const version = ++revision;
+    rankNext.setAttribute("aria-disabled", "true");
+    rankNext.setAttribute("aria-busy", "true");
+    feedFooter();
+    status(rotating ? "" : "正在加载榜单…");
     try {
       const value = isMall() ? "" : category.value;
       const result = await post("/api/book-source/query", { operation: "discover", provider: "fanqie", group: group.value, board, category: value, offset });
       if (version !== revision) return;
       const empty = isMall() ? "暂无上榜作品" : "这个题材暂无上榜作品";
+      result.rows.forEach((row, i) => {
+        if (!Number.isInteger(row.rank)) row.rank = offset + i + 1;
+      });
       const prepared = await prepareRows(result.rows, empty);
       if (version !== revision) return;
-      category.replaceChildren(new Option("全部题材", ""), ...result.categories.map(item => new Option(item.name, item.id)));
-      category.value = [...category.options].some(option => option.value === value) ? value : "";
+      category.replaceChildren(new Option("默认题材", ""), ...result.categories.map(item => new Option(item.name, item.id)));
+      const active = value || result.categories.find(item => item.name === result.rows[0]?.category)?.id;
+      category.value = [...category.options].some(option => option.value === active) ? active : "";
       refreshDropdown(category);
       rows = result.rows;
       nextRankOffset = result.next_offset;
@@ -397,6 +483,8 @@ export function createBookSource({ api, post, refresh }) {
     }
     if (isFanqie() && !submittedQuery.trim()) return discover();
     browsing = false;
+    feedFooter();
+    $("[data-return-rank]").lastChild.textContent = board === "feed" ? "返回推荐" : "返回榜单";
     rankNext.removeAttribute("aria-busy");
     rankNext.removeAttribute("aria-disabled");
     if (!more) {
@@ -520,7 +608,8 @@ export function createBookSource({ api, post, refresh }) {
     catalogs.set(from, {
       query:query.value, rows, selected, cursor, submittedQuery, listScroll, browsing,
       nextRankOffset, expanded, status:$("[data-status]").textContent,
-      ready:!moreButton.disabled && !rankNext.hasAttribute("aria-busy") && !$(".source-results-heading").hasAttribute("data-error"),
+      ready: (inFeed() && rows.length > 0) ||
+        (!moreButton.disabled && !rankNext.hasAttribute("aria-busy") && !$(".source-results-heading").hasAttribute("data-error")),
     });
     localStorage.setItem("book-source-provider", provider.value);
     const saved = catalogs.get(provider.value);
@@ -535,7 +624,7 @@ export function createBookSource({ api, post, refresh }) {
     expanded = saved?.expanded || false;
     nextRankOffset = saved?.nextRankOffset;
     browsing = saved?.browsing || false;
-    rankNext.hidden = !Number.isInteger(nextRankOffset);
+    rankNext.hidden = inFeed() ? !feedMore : !Number.isInteger(nextRankOffset);
     rankNext.removeAttribute("aria-busy");
     rankNext.removeAttribute("aria-disabled");
     moreButton.hidden = !cursor;
@@ -543,11 +632,12 @@ export function createBookSource({ api, post, refresh }) {
     providerFields();
     $("[data-discovery]").hidden = !browsing;
     $("[data-return-rank]").hidden = !isFanqie() || browsing;
-    $("[data-source-back]").textContent = browsing ? "返回推荐" : "返回搜索结果";
+    $("[data-source-back]").textContent = inFeed() ? "返回推荐" : browsing ? "返回榜单" : "返回搜索结果";
     $("[data-detail-page]").hidden = true;
     $("[data-catalog]").hidden = false;
     const empty = submittedQuery === undefined && !browsing ? "" : browsing ? "暂无上榜作品" : isArxiv() ? "未找到论文" : "未找到书籍";
-    renderRows(empty);
+    renderRows(inFeed() ? "暂无推荐" : empty);
+    feedFooter();
     status(saved?.ready ? saved.status : "");
     if (wasDetail) location.hash = "#/source";
     if (!saved?.ready) {
@@ -570,7 +660,46 @@ export function createBookSource({ api, post, refresh }) {
     if (!$("[data-catalog]").hidden) listScroll = scroller.scrollTop;
     detailRevision++;
   }
+  function reindexFeed(start) {
+    for (let i = start; i < rows.length; i++)
+      results.children[i].querySelector("[data-index]").dataset.index = i;
+  }
   results.onclick = event => {
+    const action = event.target.closest("[data-like], [data-hide]");
+    if (action && inFeed()) {
+      const entry = action.closest(".feed-book");
+      const index = Number(entry.querySelector("[data-index]").dataset.index);
+      const row = rows[index], liked = feed.liked(row.ref);
+      if (action.hasAttribute("data-like")) {
+        feed.record(row, liked ? null : "like");
+        action.setAttribute("aria-pressed", String(!liked));
+      } else {
+        const undo = feed.record(row, "hide");
+        const current = rows;
+        rows.splice(index, 1);
+        entry.remove();
+        reindexFeed(index);
+        if (!rows.length) {
+          renderRows("暂无推荐");
+          feedFooter();
+        }
+        results.children[Math.min(index, rows.length - 1)]?.querySelector("[data-hide]").focus({preventScroll:true});
+        toast("已减少此类推荐", {undo: () => {
+          undo();
+          current.splice(index, 0, row);
+          if (current !== rows) return;
+          if (rows.length === 1) {
+            renderRows();
+            feedFooter();
+          } else {
+            results.insertBefore(entry, results.children[index] || null);
+            reindexFeed(Math.min(index, rows.length - 1));
+          }
+        }});
+        if (!rows.length && feedMore) loadFeed(false);
+      }
+      return;
+    }
     const button = event.target.closest("[data-index]");
     if (!button) return;
     const row = rows[Number(button.dataset.index)];
@@ -604,6 +733,7 @@ export function createBookSource({ api, post, refresh }) {
       const format = (detail.format || row.format || "").toLowerCase();
       const book = { ...row, ...detail };
       recentBooks(book);
+      if (isNovel(book)) feed.record(book, "view");
       const tooLarge = Number(book.size_mb) > 200;
       const canImport = !!supportedFormats?.has(format) && !tooLarge;
       const controls = `<div class="source-acquire"><button data-download data-available="${canImport}" class="primary-button" ${canImport ? "" : "disabled"}>${canImport ? icon("import") + "下载导入" : tooLarge ? "超过 200 MB" : supportedFormats ? "暂不支持此格式" : "暂时无法确认格式"}</button>${!supportedFormats ? '<button data-retry-formats class="secondary-button">重试</button>' : ""}<label ${canImport && !isNovel(book) ? "" : "hidden"}><input type="checkbox" class="ui-switch" role="switch" data-parse ${["pdf", "txt", "djvu"].includes(format) ? "checked" : ""}>文档解析</label></div>`;
@@ -636,7 +766,7 @@ export function createBookSource({ api, post, refresh }) {
     return monitor(task);
   }
   return {
-    focusSearch, leave,
+    focusSearch, leave, restoreFeed: feed.restore,
     async update(book) {
       const result = await startDownload({ ref: book.sourceRef, book: book.id });
       if (result?.status === "error") throw new Error(result.error);

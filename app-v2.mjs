@@ -4717,7 +4717,12 @@ if (palm && native)
     });
   };
 window.addEventListener("app-import", openImport);
-const bookSource = createBookSource({ api, post, refresh: () => poll(true) });
+const bookSource = createBookSource({
+  api, post, toast, refresh: () => poll(true),
+  library: () => books.filter(book => book.sourceRef?.startsWith("fanqie:"))
+    .map(book => ({ ...book, ref: book.sourceRef, progress: positions[book.id]?.progress })),
+  saveFeed: fanqieFeed => postState({ fanqieFeed }),
+});
 const bookSourceSettings = createBookSourceSettings({ api, post, toast });
 window.addEventListener("app-library-refresh", () => poll(true));
 window.addEventListener("app-palm", () => openPalm(current?.id));
@@ -5079,6 +5084,7 @@ try {
       .join(" · ") +
     "";
   const state = rawState;
+  bookSource.restoreFeed(state.fanqieFeed);
   globalPrefs = validatePreferences(state.prefs || {});
   bookPrefs = state.bookPrefs || {};
   prefs = globalPrefs;

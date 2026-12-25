@@ -30,80 +30,16 @@ function interests(signals, library) {
   return { topic, score };
 }
 
-export function createFanqieFeed({ request, library, save }) {
-  let signals = [], recent = [], loading;
-  const seen = new Set(), pool = new Map(), sources = new Map();
-  // Continue each topic independently after a restart. The channel index always starts at page one.
-  const offsets = {};
-  function add(board, group = "1", category = "", name = "") {
-    const key = [board, group, category].join("/");
-    if (sources.has(key)) return;
-    const offset = offsets[key];
-    sources.set(key, { key, board, group, category, name,
-      offset: Number.isInteger(offset) && offset > 0 && offset <= 990 && offset % 10 === 0 ? offset : 0 });
-  }
-  add("recommend");
-  add("2", "1");
-  add("2", "0");
-  const initial = [...sources.values()];
-  add("peak");
-  add("finished");
+const day = 86400000;
+const qualified = row => Number(row.rating) > 8 && Number(row.rating) <= 10;
 
-  async function fetchPage(source) {
-    const { board, group, category, offset } = source;
-    const data = await request({ board, group, category, offset });
-    for (const item of data.categories || []) {
-      for (const key of ["1", "2"]) add(key, group, String(item.id), item.name);
-    }
-    for (const row of data.rows) {
-      if (row.ref && !seen.has(row.ref) && !pool.has(row.ref))
-        pool.set(row.ref, { ...row, category: row.category || source.name });
-    }
-    // The chart's "换一批" wraps to offset zero. The feed must stop there.
-    source.offset = data.next_offset > offset ? data.next_offset : null;
-    if (category) offsets[source.key] = source.offset;
-  }
-
-  function pickPages(available, profile, fresh) {
-    // Get the topic lists for both channels on the first visit.
-    if (initial.every(source => source.offset === 0)) return initial;
-    // A liked topic should not monopolize fetching while its last page is still in the pool.
-    const waiting = new Map();
-    for (const row of pool.values()) {
-      if (row.category && !hidden(row.ref)) waiting.set(row.category, (waiting.get(row.category) || 0) + 1);
-    }
-    const priority = available.map(source => ({
-      source, score: Math.min(weights.like, profile.topic(source.name)) - (waiting.get(source.name) || 0)
-        + Math.random() - source.offset / 100,
-    }));
-    priority.sort((a, b) => b.score - a.score);
-    const preferred = priority[0].source;
-    const explore = available.filter(s => s !== preferred && s.name !== preferred.name && profile.topic(s.name) >= 0);
-    if (!explore.length || fresh >= batchSize * 2) return [preferred];
-    return [preferred, explore[Math.floor(Math.random() * explore.length)]];
-  }
-
-  async function replenish() {
-    const books = library(), profile = interests(signals, books);
-    const owned = new Set(books.map(book => book.ref));
-    const eligible = ref => !owned.has(ref) && !hidden(ref);
-    const freshCount = () => [...pool.keys()].filter(eligible).length;
-    let fresh = freshCount();
-    for (let attempt = 0; attempt < 3; attempt++) {
-      const available = [...sources.values()].filter(s => s.offset !== null);
-      if (!available.length) break;
-      const pages = pickPages(available, profile, fresh);
-      const responses = await Promise.allSettled(pages.map(fetchPage));
-      const failure = responses.find(r => r.status === "rejected");
-      if (failure && ![...pool.keys()].some(eligible)) throw failure.reason;
-      fresh = freshCount();
-      const personalizeFirstBatch = pages === initial && (signals.length || books.length);
-      if (failure || (fresh >= batchSize && !personalizeFirstBatch)) break;
-    }
-  }
-
+export function createFanqieFeed({ request, library, save, now = Date.now }) {
+  let signals = [], pool = [], loading, refreshAt = 0;
+  const history = { feed: [], premium: [] };
+  const seen = { feed: new Set(), premium: new Set() };
   const signal = ref => signals.find(item => item.ref === ref);
-  const hidden = ref => signal(ref)?.action === "hide";
+  const persist = () => save({ signals, recent: history.feed, premiumRecent: history.premium });
+
   function record(row, action) {
     const { ref, title, author, category } = row;
     const previous = signal(ref);
@@ -111,49 +47,79 @@ export function createFanqieFeed({ request, library, save }) {
     signals = signals.filter(item => item.ref !== ref);
     if (action) signals.unshift({ ref, title, author, category, action });
     signals = signals.slice(0, 100);
-    save({ signals, recent, offsets: { ...offsets } });
+    persist();
     if (action === "hide") return () => record(previous || row, previous?.action);
   }
+
+  function available(mode, books) {
+    const excluded = new Set(books.map(book => book.ref));
+    for (const item of signals) if (item.action === "hide") excluded.add(item.ref);
+    const time = now();
+    return pool.filter(row => !seen[mode].has(row.ref) && !excluded.has(row.ref)
+      && row.expiresAt > time && (mode !== "premium" || qualified(row)));
+  }
+
+  function fetchPool(mode, more) {
+    if (loading) return loading;
+    const books = library(), profile = interests(signals, books);
+    const topics = [...new Set([...signals, ...books].map(row => row.category))]
+      .filter(name => name && profile.topic(name) > 0)
+      .sort((a, b) => profile.topic(b) - profile.topic(a)).slice(0, 5);
+    loading = request({ topics, more, premium: mode === "premium" }).then(data => {
+      // Both feeds use the entire current snapshot, including qualified titles
+      // already shown in the general feed. An expired record cannot be renewed here.
+      pool = [...new Map(data.rows.map(row => [row.ref, row])).values()];
+      refreshAt = data.refreshAt;
+    }).finally(() => { loading = null; });
+    return loading;
+  }
+
   return {
     restore(state) {
       signals = Array.isArray(state?.signals) ? state.signals.filter(row => weights[row?.action]).slice(0, 100) : [];
-      recent = Array.isArray(state?.recent) ? state.recent.slice(0, historyLimit) : [];
-      for (const ref of recent) seen.add(ref);
-      if (state?.offsets) Object.assign(offsets, state.offsets);
+      for (const mode of ["feed", "premium"]) {
+        const refs = mode === "premium" ? state?.premiumRecent : state?.recent;
+        history[mode] = Array.isArray(refs) ? refs.slice(0, historyLimit) : [];
+        seen[mode] = new Set(history[mode]);
+      }
     },
     liked: ref => signal(ref)?.action === "like",
+    due: () => now() >= refreshAt,
     record,
-    async next(isCurrent) {
-      if (!loading) loading = replenish().finally(() => { loading = null; });
-      await loading;
+    async next(isCurrent, mode = "feed") {
+      const stale = now() >= refreshAt;
+      if (stale) await fetchPool(mode, false);
       if (!isCurrent()) return;
-      const books = library(), profile = interests(signals, books);
-      for (const book of books) pool.delete(book.ref);
-      const candidates = [];
-      for (const row of pool.values()) {
-        if (hidden(row.ref)) continue;
-        const quality = 2 / Math.sqrt(row.rank || 1) + Math.random();
-        const score = profile.score(row) + quality;
-        candidates.push({ row, score });
+      let eligible = available(mode, library());
+      // Show the first eligible results promptly. Continue fetching when the
+      // scroll reaches them, without ever filling a short list with low scores.
+      if (!eligible.length && (!stale || pool.length)) {
+        await fetchPool(mode, true);
+        if (!isCurrent()) return;
+        eligible = available(mode, library());
       }
-      // Re-score only unseen books. Never reorder the rows under the reader's pointer.
+      const profile = interests(signals, library());
+      const time = now();
+      const candidates = eligible.map(row => {
+        const freshness = 2 / (1 + Math.max(0, time - row.enteredAt) / day);
+        return { row, score: profile.score(row) + freshness + Math.random() };
+      });
       const rows = [];
       while (candidates.length && rows.length < batchSize) {
         candidates.sort((a, b) => b.score - a.score);
         const { row } = candidates.shift();
         rows.push(row);
-        pool.delete(row.ref);
-        seen.add(row.ref);
+        seen[mode].add(row.ref);
         for (const other of candidates) {
           if (row.author && other.row.author === row.author) other.score -= 18;
           if (row.category && other.row.category === row.category) other.score -= 2.5;
         }
       }
       if (rows.length) {
-        recent = [...rows.map(row => row.ref), ...recent].slice(0, historyLimit);
-        save({ signals, recent, offsets: { ...offsets } });
+        history[mode] = [...rows.map(row => row.ref), ...history[mode]].slice(0, historyLimit);
+        persist();
       }
-      return { rows, more: !!candidates.length || [...sources.values()].some(s => s.offset !== null) };
+      return { rows };
     },
   };
 }

@@ -9,13 +9,14 @@ const catalog = [
   ...books, { ref: "c", author: "甲", title: "流星" }, { ref: "d", author: "乙", title: "远山" },
   { ref: "e", author: "丙", title: "白帆" },
 ];
-const makeFeed = (request, save = () => {}) => createFanqieFeed({ request, library: () => books, save });
-const page = async () => ({ rows: catalog, next_offset: 0 });
-const current = () => true;
+let time = Date.now();
+const day = 86400000, current = () => true;
+const snapshot = rows => ({ rows:rows.map(row=>({enteredAt:time, expiresAt:time+7*day, ...row})), refreshAt:time+day/4 });
+const makeFeed = (request, save = () => {}) => createFanqieFeed({ request, library: () => books, save, now:()=>time });
+const page = async () => snapshot([...catalog, ...catalog]);
 const feed = makeFeed(page);
 const first = await feed.next(current);
 assert.deepEqual(first.rows.map(r => r.ref), ["d", "c", "e"]);
-assert.equal(first.more, false);
 assert.deepEqual((await feed.next(current)).rows, []);
 
 let state;
@@ -28,30 +29,40 @@ const restarted = makeFeed(page);
 restarted.restore(state);
 assert.deepEqual((await restarted.next(current)).rows.map(r => r.ref), ["c", "e"]);
 
-// A superseded screen may warm the pool, but cannot consume a batch.
 let count = 0;
-const pending = makeFeed(async query => {
-  count++;
-  if (query.board === "recommend") throw new Error("unavailable");
-  return page();
-});
+const pending = makeFeed(async () => { count++; return page(); });
 const [stale, live] = await Promise.all([pending.next(() => false), pending.next(current)]);
 assert.equal(stale, undefined);
-assert.equal(count, 3);
+assert.equal(count, 1);
 assert.deepEqual(live.rows.map(row => row.ref), ["d", "c", "e"]);
-// Resume a topic after a restart even when its first page is entirely in recent history.
+
 const recent = Array.from({ length: 360 }, (_, i) => "read-" + i);
-const paged = makeFeed(async ({ category, offset }) => ({
-  categories: [{ id: "8", name: "科幻末世" }],
-  rows: (category && offset === 30 ? [...recent, "new"] : recent).map(ref => ({ ref })),
-  next_offset: 0,
-}), data => { state = data; });
-paged.restore({
-  recent, offsets: { "1/1/8": 30, "2/1/8": 30, "1/0/8": 30, "2/0/8": 30 },
-  signals: [{ ref: recent[0], action: "like", category: "科幻末世" }],
-});
+const paged = makeFeed(async () => snapshot([...recent,"new"].map(ref => ({ ref }))), data => { state = data; });
+paged.restore({ recent, offsets: { "1/1/8": 30 } });
 assert.deepEqual((await paged.next(current)).rows.map(row => row.ref), ["new"]);
 assert.equal(state.recent.length, 361);
 assert.equal(state.recent[0], "new");
-assert(Object.values(state.offsets).includes(null));
-console.log("番茄推荐的阅读偏好、跨会话去重、题材续翻、并发去重与单榜失败回退通过。");
+
+const ratings = ["8",8,"8.0","8.00","7.99",null,undefined,"","0.0","8.1分","11","8.01",8.1,"9.9","10.0"];
+let requests = 0;
+const population = ratings.map((rating, i) => ({ref:"r"+i, rating}));
+const normal = makeFeed(async () => {
+  requests++;
+  return snapshot([...population, {ref:"expired", rating:"9", expiresAt:time}]);
+}, value=>{state=value;});
+await normal.next(current);
+const premium = await normal.next(current, "premium");
+assert.equal(requests, 1);
+assert.deepEqual(premium.rows.map(r=>r.rating).sort(), ["8.01",8.1,"9.9","10.0"].sort());
+const resumed = makeFeed(async () => snapshot(population));
+resumed.restore(state);
+assert.deepEqual((await resumed.next(current,"premium")).rows, []);
+
+const fresh = makeFeed(async () => time === start ? snapshot(population) : snapshot([{ref:"new",rating:9}]));
+const start = time;
+await fresh.next(current);
+time += day/4;
+assert(fresh.due());
+time += 60*day;
+assert.deepEqual((await fresh.next(current,"premium")).rows.map(r=>r.ref),["new"]);
+console.log("番茄推荐的阅读偏好、跨会话去重、时间轮换、共享候选与严格评分筛选通过。");

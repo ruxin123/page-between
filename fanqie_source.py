@@ -243,7 +243,7 @@ def details(ref):
     }
 
 
-def share_facts(ref):
+def share_metadata(ref):
     ident = ref.removeprefix(PREFIX)
     try:
         result = fetch(
@@ -262,6 +262,11 @@ def share_facts(ref):
             return {}
     except (AttributeError, KeyError, TypeError, ValueError):
         return {}
+    return book
+
+
+def share_facts(ref):
+    book = share_metadata(ref)
     fields = {
         "rating": rating_text(book.get("score")),
         "words": word_count(book.get("word_count")),

@@ -18,16 +18,31 @@ const { chromium, webkit } = require("playwright");
     if (process.env.CAPTURE) await page.screenshot({path:`qa/feed-${name}.png`});
   };
   const categories = [{id:"8",name:"科幻末世"},{id:"9",name:"悬疑脑洞"}];
-  let mode = "offline", delay;
+  let mode = "offline", delay, batch = 0;
+  const available = [];
+  let clock = Date.now();
+  await page.clock.install({time:clock});
   await page.route("**/api/book-source/query", async route => {
     const q = route.request().postDataJSON();
     if (q.operation === "facts") return route.fulfill({json:{rows:[]}});
     if (q.operation === "details") return route.fulfill({json:{ref:q.ref,format:"epub"}});
-    assert.equal(q.operation, "discover");
+    assert(["catalog", "discover"].includes(q.operation));
     requests.push(q);
     if (mode === "offline") return route.fulfill({status:502,json:{error:"书源暂不可用"}});
     if (mode === "empty") return route.fulfill({json:{rows:[],categories:[],next_offset:null}});
     if (mode === "delay") await delay;
+    if (q.operation === "catalog") {
+      assert(!q.board);
+      if (!available.length || q.more) {
+        const prefix = "星河" + ++batch;
+        for (let i=0;i<12;i++) available.push({
+          ref:`fanqie:${prefix}-${i}`, title:`${prefix} · ${i+1}`, author:"作者"+i,
+          category:categories[i%2].name, rating:["8.1","8.0",null,"9.3"][i%4],
+          enteredAt:clock, expiresAt:clock+86400000,
+        });
+      }
+      return route.fulfill({json:{rows:available,refreshAt:clock+21600000}});
+    }
     const seed = !q.category && !q.offset;
     const prefix = seed ? "星河" : [q.category, q.board, q.group, q.offset].join("-");
     const rows = Array.from({length:seed ? 12 : 10}, (_,i) => ({
@@ -72,7 +87,7 @@ const { chromium, webkit } = require("playwright");
     const start = requests.length;
     await find("[data-feed-end] button").click();
     await cards.nth(20).waitFor();
-    assert(requests.slice(start).some(q=>q.category==="8"));
+    assert(requests.slice(start).some(q=>q.topics.includes("科幻末世")));
     assert.deepEqual((await titles()).slice(0,11),remaining);
     assert.match(await cards.nth(11).innerText(), /科幻末世/);
     await bottom();
@@ -94,6 +109,19 @@ const { chromium, webkit } = require("playwright");
     await page.waitForFunction(s=>!s.includes(document.querySelector(".feed-book strong")?.textContent), list);
     assert((await titles()).every(title=>!list.includes(title)));
     const seen = new Set([...first, ...list, ...await titles()]);
+    assert(requests.every(q=>q.operation==="catalog"));
+    await find('[data-board="premium"]').click();
+    await cards.nth(11).waitFor();
+    const checkRating = async () => {
+      const ratings = await cards.evaluateAll(items=>items.map(item=>item.querySelector(".source-rating")?.textContent.trim()));
+      assert(ratings.length && ratings.every(s=>["★ 8.1","★ 9.3"].includes(s)), JSON.stringify(ratings));
+    };
+    await checkRating();
+    await bottom();
+    await cards.nth(15).waitFor();
+    await checkRating();
+    assert(requests.every(q=>q.operation==="catalog"));
+    await capture("premium");
     await page.reload();
     await cards.first().waitFor();
     assert((await titles()).every(title=>!seen.has(title)));
@@ -126,7 +154,34 @@ const { chromium, webkit } = require("playwright");
     await cards.first().waitFor();
     assert(await main.evaluate(el=>el.scrollWidth<=el.clientWidth));
     await capture("compact");
+    const before = await titles();
+    const sixHours = 21660000;
+    const initial = requests.length;
+    clock += sixHours;
+    available.length = 0;
+    await page.clock.fastForward(sixHours);
+    await cards.first().waitFor();
+    await page.waitForFunction(old => {
+      const title = document.querySelector(".feed-book strong")?.textContent;
+      return title && !old.includes(title);
+    },before);
+    assert(requests.length > initial);
+    const second = await titles();
+    await page.goto(base+"/#/library");
+    await cards.first().waitFor({state:"hidden"});
+    const background = requests.length;
+    clock += 60*86400000;
+    available.length = 0;
+    await page.clock.fastForward(60*86400000);
+    assert.equal(requests.length,background);
+    await page.goto(base+"/#/source");
+    await cards.first().waitFor();
+    await page.waitForFunction(old => {
+      const title = document.querySelector(".feed-book strong")?.textContent;
+      return title && !old.includes(title);
+    },second);
+    assert((await titles()).every(title=>!second.includes(title)));
     assert.deepEqual(errors,[]);
-    console.log(engine,"personalized paging, undo, retries, deduplication, navigation, persistence and five charts passed");
+    console.log(engine,"personalized paging, undo, retries, deduplication, navigation, premium scores, six-hour refresh, 60-day return and five charts passed");
   } finally { await browser.close(); }
 })().catch(error => {console.error(error);process.exitCode=1;});

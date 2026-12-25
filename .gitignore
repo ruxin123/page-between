@@ -19,6 +19,7 @@
 !/server.py
 !/book_source.py
 !/fanqie_source.py
+!/fanqie_catalog.py
 !/fanqie_offline.py
 !/arxiv_source.py
 !/vendor/
@@ -89,6 +90,7 @@
 !/tests/translation_test.py
 !/tests/book_source_test.py
 !/tests/fanqie_source_test.py
+!/tests/fanqie_catalog_test.py
 !/tests/fanqie_feed.test.mjs
 !/tests/fanqie_offline_test.py
 !/tests/arxiv_source_test.py

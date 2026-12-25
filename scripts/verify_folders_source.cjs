@@ -140,12 +140,12 @@ const base = process.argv[2], engine = process.argv[3] || 'webkit';
   await p.route('**/api/book-source/query', async route => {
    const data = route.request().postDataJSON();
    const row = {ref:'original-ref',title:'原创数学读本',author:'Original Author',year:2026,publisher:'Original Press',pages:240,format:'epub',size_mb:2.4,language:'English'};
-   if(data.operation==='discover') {
+   if(['discover','catalog'].includes(data.operation)) {
     const novel = {ref:'fanqie:original', title:'首批推荐', cover:'https://example.com/first.png', words:10000, rating:9};
     if (data.offset) Object.assign(novel, {ref:'fanqie:next', title:'下一批推荐', cover:'https://example.com/next.png'});
     const rows = [novel];
     if (newArrival) rows.push({ref:'fanqie:fresh',title:'新上榜作品'});
-    await route.fulfill({json:{rows,categories:[],next_offset:10}});
+    await route.fulfill({json:{rows:rows.map(row=>({...row,enteredAt:Date.now(),expiresAt:Date.now()+86400000})),refreshAt:Date.now()+21600000,categories:[],next_offset:10}});
    }
    else if(data.operation==='search') {
     assert.equal(data.author,'Original Author'); assert.equal(data.language,'english'); assert.equal(data.exact,true);
@@ -153,9 +153,9 @@ const base = process.argv[2], engine = process.argv[3] || 'webkit';
    } else await route.fulfill({json:{...row,isbn:'000-0-00-000000-0',series:'原创系列',edition:'2',translator:'原创译者',categories:['数学','教材'],rating:4.5,description:'这是用于检查排版的原创简介。',description_truncated:true}});
   });
   await p.evaluate(()=>localStorage.setItem('book-source-provider','fanqie'));
-  const firstRank = p.waitForRequest(req=>req.url().endsWith('/api/book-source/query') && req.postDataJSON().operation==='discover');
+  const firstCatalog = p.waitForRequest(req=>req.url().endsWith('/api/book-source/query') && req.postDataJSON().operation==='catalog');
   await p.goto(base+'/#/source');
-  await firstRank;
+  await firstCatalog;
   await p.locator('[data-board=feed][aria-pressed=true]').waitFor();
   await p.getByRole('button',{name:'阅读榜',exact:true}).click();
   const refresh = p.getByRole('button',{name:'换一批',exact:true});

@@ -12,6 +12,7 @@ import time
 from pathlib import Path
 
 import service_settings
+import fanqie_catalog
 import fanqie_source
 import arxiv_source
 from paths import CACHE
@@ -216,6 +217,9 @@ def call(payload):
         return fanqie_source.search(bounded(payload.get("query"), 500), payload.get("cursor"))
     if operation == "facts" and payload.get("provider") == "fanqie":
         return fanqie_source.facts(payload.get("refs"))
+    if operation == "catalog" and payload.get("provider") == "fanqie":
+        return fanqie_catalog.catalog(payload.get("topics"), more=payload.get("more") is True,
+                                       premium=payload.get("premium") is True)
     if operation == "discover" and payload.get("provider") == "fanqie":
         return fanqie_source.discover(payload.get("group", "1"), payload.get("category", ""), payload.get("board", "recommend"), payload.get("offset", 0))
     if operation == "search":

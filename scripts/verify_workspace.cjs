@@ -52,12 +52,12 @@ const { chromium, webkit } = require("playwright");
     return route.fulfill({json:data});
   });
   const rows = Array.from({length:30},(_,i)=>({title:"湖岸笔记 "+(i+1),ref:"fanqie:"+(7100000000000000000n+BigInt(i)),
-    rank:i+1,category:"文学",author:"林川",rating:"9.2",format:"epub",audience:"2万人在读"}));
+    rank:i+1,enteredAt:Date.now(),expiresAt:Date.now()+86400000,category:"文学",author:"林川",rating:"9.2",format:"epub",audience:"2万人在读"}));
   await page.route("**/api/book-source/query",async route => {
     const q = route.request().postDataJSON();
     queries.push(q);
     const result = q.operation === "details" ? {...rows.find(r=>r.ref===q.ref),description:"江上往来，远山如黛。".repeat(75)}
-      : q.operation === "facts" ? {rows:[]} : {rows,categories:[]};
+      : q.operation === "facts" ? {rows:[]} : {rows,categories:[],refreshAt:Date.now()+21600000};
     return route.fulfill({json:result});
   });
   try {

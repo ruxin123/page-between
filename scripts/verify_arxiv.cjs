@@ -28,7 +28,7 @@ const { webkit, chromium } = require("playwright");
     await page.route("**/api/book-source/query", route => {
       const q = route.request().postDataJSON();
       requests.push(q);
-      if (q.operation === "discover") return route.fulfill({json:{rows:[],categories:[]}});
+      if (["catalog","discover"].includes(q.operation)) return route.fulfill({json:{rows:[],categories:[]}});
       if (q.operation === "details") return route.fulfill({json:paper});
       if (q.query === "missing") return route.fulfill({json:{rows:[]}});
       if (q.query === "offline") return route.fulfill({status:400,json:{error:"网络暂不可用"}});

@@ -47,9 +47,9 @@ const { webkit, chromium } = require("playwright");
     await page.route("**/api/book-source/query", async route => {
       const q = route.request().postDataJSON();
       calls.push(q);
-      if (q.operation === "discover") {
-        const rows = Array.from({length:30}, (_,i) => ({rank:i+1, ref:ref+i, title:q.board+" "+(i+1), author:"演示作者", audience:"13万人在读"}));
-        return route.fulfill({json:{rows,categories:[],next_offset:null}});
+      if (["catalog", "discover"].includes(q.operation)) {
+        const rows = Array.from({length:30}, (_,i) => ({rank:i+1, enteredAt:Date.now(), expiresAt:Date.now()+86400000, ref:ref+i, title:q.board+" "+(i+1), author:"演示作者", audience:"13万人在读"}));
+        return route.fulfill({json:{rows,categories:[],next_offset:null,refreshAt:Date.now()+21600000}});
       }
       errors.push("Unexpected book source call: " + q.operation);
       return route.abort();

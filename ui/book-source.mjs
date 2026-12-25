@@ -17,7 +17,7 @@ const novelFacts = row => ratingBadge(row.rating) + [wordsLabel(row.words), seri
 const providers = [
   ["fanqie", "番茄小说", "pages"], ["arxiv", "arXiv 论文", "scroll"], ["zlibrary", "Z-Library", "library"],
 ];
-const boards = [["feed", "为你推荐"], ["recommend", "推荐榜"], ["finished", "完本榜"], ["peak", "巅峰榜"], ["1", "新书榜"], ["2", "阅读榜"]];
+const boards = [["feed", "为你推荐"], ["premium", "精品推荐"], ["recommend", "推荐榜"], ["finished", "完本榜"], ["peak", "巅峰榜"], ["1", "新书榜"], ["2", "阅读榜"]];
 const chartFacts = row => ratingBadge(row.rating) + esc(row.audience || wordsLabel(row.words) || serialLabel(row.serial));
 const bookCopy = row => `${sourceCover(row)}
   <span class="rank-copy"><strong>${esc(row.title)}</strong>
@@ -137,14 +137,16 @@ export function createBookSource({ api, post, refresh, library, saveFeed, toast 
   const expand = $("[data-rank-expand]");
   let nextRankOffset, board = "feed", expanded = false;
   const isMall = () => ["recommend", "finished", "peak"].includes(board);
-  const inFeed = () => browsing && board === "feed";
+  const feedBoard = () => board === "feed" || board === "premium";
+  const inFeed = () => browsing && feedBoard();
+  const emptyFeed = () => board === "premium" ? "暂无评分高于 8 分的作品" : "暂无推荐";
   const feed = createFanqieFeed({
-    request: query => post("/api/book-source/query", { operation: "discover", provider: "fanqie", ...query }),
+    request: query => post("/api/book-source/query", { operation: "catalog", provider: "fanqie", ...query }),
     library,
     save: value => saveFeed(value).catch(() => toast("推荐偏好保存失败", { kind: "error" })),
   });
   const feedEnd = $("[data-feed-end]");
-  let feedMore = true, feedError = "";
+  let feedError = "";
   function feedEntry(row, index) {
     return `<div class="feed-book">
       <button class="source-result ranked-book" data-index="${index}">${bookCopy(row)}</button>
@@ -156,15 +158,15 @@ export function createBookSource({ api, post, refresh, library, saveFeed, toast 
   }
   const observer = new IntersectionObserver(entries => {
     if (entries.some(e => e.isIntersecting) && inFeed() && !page.hidden && !$("[data-catalog]").hidden &&
-        !rankNext.hasAttribute("aria-busy") && feedMore && !feedError && rows.length) loadFeed(true);
+        !rankNext.hasAttribute("aria-busy") && !feedError && rows.length) loadFeed(true);
   }, {root: scroller, rootMargin: "0px 0px 220px"});
   function feedFooter(loading = false) {
     observer.disconnect();
     feedEnd.hidden = !inFeed() || !rows.length;
     if (feedEnd.hidden) return;
-    feedEnd.querySelector("span").textContent = loading ? "正在加载…" : feedError || (feedMore ? "" : "已看完");
+    feedEnd.querySelector("span").textContent = loading ? "正在加载…" : feedError;
     const next = feedEnd.querySelector("button");
-    next.hidden = loading || !feedMore;
+    next.hidden = loading;
     next.textContent = feedError ? "重试" : "加载更多";
     if (!next.hidden && !feedError) observer.observe(feedEnd);
   }
@@ -178,10 +180,9 @@ export function createBookSource({ api, post, refresh, library, saveFeed, toast 
     feedFooter(true);
     status(rows.length ? "" : "正在加载推荐…");
     try {
-      const batch = await feed.next(() => revision === version);
+      const batch = await feed.next(() => revision === version, board);
       if (version !== revision) return;
-      feedMore = batch.more;
-      if (!batch.rows.length && feedMore) {
+      if (!batch.rows.length) {
         feedError = "暂时没有新推荐";
         if (rows.length && !append) toast(feedError);
       }
@@ -191,7 +192,7 @@ export function createBookSource({ api, post, refresh, library, saveFeed, toast 
       } else if (batch.rows.length || !rows.length) {
         rows = batch.rows;
         listScroll = scroller.scrollTop = 0;
-        renderRows("暂无推荐");
+        renderRows(emptyFeed());
       }
       status("");
     } catch (error) {
@@ -204,11 +205,21 @@ export function createBookSource({ api, post, refresh, library, saveFeed, toast 
       if (version === revision) {
         rankNext.removeAttribute("aria-disabled");
         rankNext.removeAttribute("aria-busy");
-        rankNext.hidden = !feedMore || (!rows.length && !feedError);
+        rankNext.hidden = !rows.length && !feedError;
         feedFooter();
       }
     }
   }
+  function renewFeed() {
+    if (!inFeed() || page.hidden || document.hidden || $("[data-catalog]").hidden ||
+        rankNext.hasAttribute("aria-busy") || $(".source-results-heading").hasAttribute("data-error")) return;
+    if (feed.due() || rows.some(row => row.expiresAt <= Date.now())) discover();
+  }
+  setInterval(renewFeed, 60000);
+  document.addEventListener("visibilitychange", renewFeed);
+  window.addEventListener("pageshow", renewFeed);
+  window.addEventListener("focus", renewFeed);
+
   function showRanks() {
     expand.hidden = rows.length <= 8 || !isMall();
     expand.setAttribute("aria-expanded", String(expanded));
@@ -484,7 +495,7 @@ export function createBookSource({ api, post, refresh, library, saveFeed, toast 
     if (isFanqie() && !submittedQuery.trim()) return discover();
     browsing = false;
     feedFooter();
-    $("[data-return-rank]").lastChild.textContent = board === "feed" ? "返回推荐" : "返回榜单";
+    $("[data-return-rank]").lastChild.textContent = feedBoard() ? "返回推荐" : "返回榜单";
     rankNext.removeAttribute("aria-busy");
     rankNext.removeAttribute("aria-disabled");
     if (!more) {
@@ -624,7 +635,7 @@ export function createBookSource({ api, post, refresh, library, saveFeed, toast 
     expanded = saved?.expanded || false;
     nextRankOffset = saved?.nextRankOffset;
     browsing = saved?.browsing || false;
-    rankNext.hidden = inFeed() ? !feedMore : !Number.isInteger(nextRankOffset);
+    rankNext.hidden = !inFeed() && !Number.isInteger(nextRankOffset);
     rankNext.removeAttribute("aria-busy");
     rankNext.removeAttribute("aria-disabled");
     moreButton.hidden = !cursor;
@@ -636,7 +647,7 @@ export function createBookSource({ api, post, refresh, library, saveFeed, toast 
     $("[data-detail-page]").hidden = true;
     $("[data-catalog]").hidden = false;
     const empty = submittedQuery === undefined && !browsing ? "" : browsing ? "暂无上榜作品" : isArxiv() ? "未找到论文" : "未找到书籍";
-    renderRows(inFeed() ? "暂无推荐" : empty);
+    renderRows(inFeed() ? emptyFeed() : empty);
     feedFooter();
     status(saved?.ready ? saved.status : "");
     if (wasDetail) location.hash = "#/source";
@@ -645,6 +656,7 @@ export function createBookSource({ api, post, refresh, library, saveFeed, toast 
       else if (isArxiv() || submittedQuery !== undefined) search();
     }
     scroller.scrollTop = listScroll;
+    renewFeed();
   };
   function focusSearch() {
     if ($("[data-catalog]").hidden) {
@@ -680,7 +692,7 @@ export function createBookSource({ api, post, refresh, library, saveFeed, toast 
         entry.remove();
         reindexFeed(index);
         if (!rows.length) {
-          renderRows("暂无推荐");
+          renderRows(emptyFeed());
           feedFooter();
         }
         results.children[Math.min(index, rows.length - 1)]?.querySelector("[data-hide]").focus({preventScroll:true});
@@ -696,7 +708,7 @@ export function createBookSource({ api, post, refresh, library, saveFeed, toast 
             reindexFeed(Math.min(index, rows.length - 1));
           }
         }});
-        if (!rows.length && feedMore) loadFeed(false);
+        if (!rows.length) loadFeed(false);
       }
       return;
     }
@@ -783,6 +795,7 @@ export function createBookSource({ api, post, refresh, library, saveFeed, toast 
       $("[data-detail-page]").hidden = true;
       if (isArxiv() && submittedQuery === undefined) search();
       if (isFanqie() && !browsing && !submittedQuery) discover();
+      else renewFeed();
       const button = [...$("[data-results]").querySelectorAll("[data-index]")].find(button => rows[Number(button.dataset.index)]?.ref === selected?.ref);
       (button || $("[data-search] input")).focus({ preventScroll: true });
       requestAnimationFrame(() => {

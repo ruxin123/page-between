@@ -126,7 +126,7 @@ const base = process.argv[2], engine = process.argv[3] || 'webkit';
   await row.waitFor({state:'hidden'});
   assert.equal(await p.locator('.library-book:not([hidden])').count(), total);
   const coverBody = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jP1sAAAAASUVORK5CYII=', 'base64');
-  let releaseCover, requestCover, coverRequests = 0;
+  let releaseCover, requestCover, coverRequests = 0, newArrival = false;
   const coverRequested = new Promise(resolve => { requestCover = resolve; });
   const coverReady = new Promise(resolve => { releaseCover = resolve; });
   await p.route('**/api/book-source/cover?*', async route => {
@@ -143,7 +143,9 @@ const base = process.argv[2], engine = process.argv[3] || 'webkit';
    if(data.operation==='discover') {
     const novel = {ref:'fanqie:original', title:'首批推荐', cover:'https://example.com/first.png', words:10000, rating:9};
     if (data.offset) Object.assign(novel, {ref:'fanqie:next', title:'下一批推荐', cover:'https://example.com/next.png'});
-    await route.fulfill({json:{rows:[novel],categories:[],next_offset:10}});
+    const rows = [novel];
+    if (newArrival) rows.push({ref:'fanqie:fresh',title:'新上榜作品'});
+    await route.fulfill({json:{rows,categories:[],next_offset:10}});
    }
    else if(data.operation==='search') {
     assert.equal(data.author,'Original Author'); assert.equal(data.language,'english'); assert.equal(data.exact,true);
@@ -230,10 +232,11 @@ const base = process.argv[2], engine = process.argv[3] || 'webkit';
   });
   await p.setViewportSize({width:1150,height:800});
   await p.evaluate(()=>localStorage.setItem('book-source-provider','fanqie'));
+  newArrival = true;
   const initialTask = p.waitForResponse(r=>r.url().endsWith('/api/book-source/task'));
   await p.reload();
   await initialTask;
-  await p.locator('.feed-book strong').filter({hasText:'下一批推荐'}).waitFor();
+  await p.locator('.feed-book strong').filter({hasText:'新上榜作品'}).waitFor();
   assert.equal(await p.locator('.feed-book strong').filter({hasText:'首批推荐'}).count(),0);
   await p.locator('[data-board="recommend"]').click();
   await p.getByRole('button',{name:/首批推荐/}).click();

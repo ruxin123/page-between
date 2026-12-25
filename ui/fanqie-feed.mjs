@@ -1,4 +1,5 @@
 const batchSize = 12;
+const historyLimit = batchSize * 100;
 const weights = { view: 1, like: 6, hide: -6 };
 
 function interests(signals, library) {
@@ -32,9 +33,14 @@ function interests(signals, library) {
 export function createFanqieFeed({ request, library, save }) {
   let signals = [], recent = [], loading;
   const seen = new Set(), pool = new Map(), sources = new Map();
+  // Continue each topic independently after a restart. The channel index always starts at page one.
+  const offsets = {};
   function add(board, group = "1", category = "", name = "") {
     const key = [board, group, category].join("/");
-    if (!sources.has(key)) sources.set(key, { board, group, category, name, offset: 0 });
+    if (sources.has(key)) return;
+    const offset = offsets[key];
+    sources.set(key, { key, board, group, category, name,
+      offset: Number.isInteger(offset) && offset > 0 && offset <= 990 && offset % 10 === 0 ? offset : 0 });
   }
   add("recommend");
   add("2", "1");
@@ -55,13 +61,20 @@ export function createFanqieFeed({ request, library, save }) {
     }
     // The chart's "换一批" wraps to offset zero. The feed must stop there.
     source.offset = data.next_offset > offset ? data.next_offset : null;
+    if (category) offsets[source.key] = source.offset;
   }
 
   function pickPages(available, profile, fresh) {
     // Get the topic lists for both channels on the first visit.
     if (initial.every(source => source.offset === 0)) return initial;
+    // A liked topic should not monopolize fetching while its last page is still in the pool.
+    const waiting = new Map();
+    for (const row of pool.values()) {
+      if (row.category && !hidden(row.ref)) waiting.set(row.category, (waiting.get(row.category) || 0) + 1);
+    }
     const priority = available.map(source => ({
-      source, score: profile.topic(source.name) + Math.random() - source.offset / 100,
+      source, score: Math.min(weights.like, profile.topic(source.name)) - (waiting.get(source.name) || 0)
+        + Math.random() - source.offset / 100,
     }));
     priority.sort((a, b) => b.score - a.score);
     const preferred = priority[0].source;
@@ -74,7 +87,7 @@ export function createFanqieFeed({ request, library, save }) {
     const books = library(), profile = interests(signals, books);
     const owned = new Set(books.map(book => book.ref));
     const eligible = ref => !owned.has(ref) && !hidden(ref);
-    const freshCount = () => [...pool.keys()].filter(ref => eligible(ref) && !recent.includes(ref)).length;
+    const freshCount = () => [...pool.keys()].filter(eligible).length;
     let fresh = freshCount();
     for (let attempt = 0; attempt < 3; attempt++) {
       const available = [...sources.values()].filter(s => s.offset !== null);
@@ -98,13 +111,15 @@ export function createFanqieFeed({ request, library, save }) {
     signals = signals.filter(item => item.ref !== ref);
     if (action) signals.unshift({ ref, title, author, category, action });
     signals = signals.slice(0, 100);
-    save({ signals, recent });
+    save({ signals, recent, offsets: { ...offsets } });
     if (action === "hide") return () => record(previous || row, previous?.action);
   }
   return {
     restore(state) {
       signals = Array.isArray(state?.signals) ? state.signals.filter(row => weights[row?.action]).slice(0, 100) : [];
-      recent = Array.isArray(state?.recent) ? state.recent.slice(0, 120) : [];
+      recent = Array.isArray(state?.recent) ? state.recent.slice(0, historyLimit) : [];
+      for (const ref of recent) seen.add(ref);
+      if (state?.offsets) Object.assign(offsets, state.offsets);
     },
     liked: ref => signal(ref)?.action === "like",
     record,
@@ -118,7 +133,7 @@ export function createFanqieFeed({ request, library, save }) {
       for (const row of pool.values()) {
         if (hidden(row.ref)) continue;
         const quality = 2 / Math.sqrt(row.rank || 1) + Math.random();
-        const score = profile.score(row) + quality - (recent.includes(row.ref) ? 100 : 0);
+        const score = profile.score(row) + quality;
         candidates.push({ row, score });
       }
       // Re-score only unseen books. Never reorder the rows under the reader's pointer.
@@ -135,8 +150,8 @@ export function createFanqieFeed({ request, library, save }) {
         }
       }
       if (rows.length) {
-        recent = [...new Set([...rows.map(row => row.ref), ...recent])].slice(0, 120);
-        save({ signals, recent });
+        recent = [...rows.map(row => row.ref), ...recent].slice(0, historyLimit);
+        save({ signals, recent, offsets: { ...offsets } });
       }
       return { rows, more: !!candidates.length || [...sources.values()].some(s => s.offset !== null) };
     },

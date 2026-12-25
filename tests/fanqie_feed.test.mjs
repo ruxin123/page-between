@@ -39,4 +39,19 @@ const [stale, live] = await Promise.all([pending.next(() => false), pending.next
 assert.equal(stale, undefined);
 assert.equal(count, 3);
 assert.deepEqual(live.rows.map(row => row.ref), ["d", "c", "e"]);
-console.log("番茄推荐的阅读偏好、过滤、反馈恢复、并发去重与单榜失败回退通过。");
+// Resume a topic after a restart even when its first page is entirely in recent history.
+const recent = Array.from({ length: 360 }, (_, i) => "read-" + i);
+const paged = makeFeed(async ({ category, offset }) => ({
+  categories: [{ id: "8", name: "科幻末世" }],
+  rows: (category && offset === 30 ? [...recent, "new"] : recent).map(ref => ({ ref })),
+  next_offset: 0,
+}), data => { state = data; });
+paged.restore({
+  recent, offsets: { "1/1/8": 30, "2/1/8": 30, "1/0/8": 30, "2/0/8": 30 },
+  signals: [{ ref: recent[0], action: "like", category: "科幻末世" }],
+});
+assert.deepEqual((await paged.next(current)).rows.map(row => row.ref), ["new"]);
+assert.equal(state.recent.length, 361);
+assert.equal(state.recent[0], "new");
+assert(Object.values(state.offsets).includes(null));
+console.log("番茄推荐的阅读偏好、跨会话去重、题材续翻、并发去重与单榜失败回退通过。");

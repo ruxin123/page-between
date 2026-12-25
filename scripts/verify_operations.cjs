@@ -25,7 +25,7 @@ async function ready(p, id) {
     ({ id, title }) =>
       document.querySelector("#reading-viewport")?.getAttribute("aria-busy") ===
         "false" &&
-      !document.querySelector("#ai-open").disabled &&
+      !document.querySelector("#knowledge-open").disabled &&
       document.querySelector("#book-title").textContent === title &&
       location.hash.endsWith("/" + id),
     { id, title: titles[id] },
@@ -106,6 +106,7 @@ async function ready(p, id) {
     // An in-flight import owns a stable batch, even if the dialog is closed and reopened.
     await p.goto(base + "/#/library");
     await p.locator("#import-open").click();
+    assert(await p.locator("#import-submit").isHidden());
     await p.locator("#file-input").setInputFiles({
       name: "original-batch-first.txt",
       mimeType: "text/plain",
@@ -143,6 +144,7 @@ async function ready(p, id) {
       () => !document.querySelector("#file-input").disabled,
     );
     assert.deepEqual(calls, ["original-batch-first.txt"]);
+    assert(await p.locator("#import-files").isHidden());
     await p.locator("#file-input").setInputFiles({
       name: "original-batch-second.txt",
       mimeType: "text/plain",
@@ -204,6 +206,7 @@ async function ready(p, id) {
     // Metadata belongs to the source book, not whichever book is opened after save.
     await p.goto(base + "/#/read/demo-b");
     await ready(p, "demo-b");
+    await p.locator("#reader-more summary").click();
     await p.locator("#book-options").click();
     await p.locator("#book-name").fill("Original metadata save sample");
     held = new Promise((r) => (release = r));
@@ -224,6 +227,7 @@ async function ready(p, id) {
     await p.keyboard.press("Escape");
     await p.evaluate(() => (location.hash = "#/read/demo-a"));
     await ready(p, "demo-a");
+    await p.locator("#reader-more summary").click();
     await p.locator("#book-options").click();
     assert.equal(
       await p.locator("#book-dialog").evaluate((n) => n.open),
@@ -238,6 +242,7 @@ async function ready(p, id) {
       (await api("/api/library")).books.find((b) => b.id === "demo-a").title,
       initial.books.find((b) => b.id === "demo-a").title,
     );
+    await p.locator("#reader-more summary").click();
     await p.locator("#book-options").click();
     assert.equal(await p.locator("#book-dialog").evaluate((n) => n.open), true);
     await p.keyboard.press("Escape");
@@ -248,6 +253,11 @@ async function ready(p, id) {
     await p.locator("#knowledge-query").fill("清晨");
     await p.locator("#knowledge-form").evaluate((form) => form.requestSubmit());
     await p.waitForFunction(() => document.querySelector(".knowledge-result"));
+    const result = p.locator(".knowledge-result").first();
+    await result.locator("[data-knowledge-preview]").click();
+    await result.locator("[data-knowledge-jump]").waitFor();
+    const text = await result.locator("span").textContent();
+    assert.equal((await result.textContent()).split(text).length, 2);
     await p.evaluate(() => {
       window.previousSearchJump = document.querySelector(
         "[data-knowledge-jump]",

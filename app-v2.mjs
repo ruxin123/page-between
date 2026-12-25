@@ -261,10 +261,9 @@ const chapterEditor = createChapterEditor({
 });
 const bookSearch = createBookSearch({
   post,
-  toast,
   getContext: () =>
     current && readerReady
-      ? { book: current.id, shelf: current.shelf, position: makePosition() }
+      ? { book: current.id, title: current.title, shelf: current.shelf, position: makePosition() }
       : null,
   openSource: (book, position) => {
     if (current?.id === book) navigate(position.index, position);
@@ -481,33 +480,33 @@ function renderLibrary() {
 let jobFilter = "all";
 function renderJobs() {
   const entries = taskEntries(books, jobs);
-  const running = entries.filter((job) => job.status === "running").length;
-  const failed = entries.filter((job) => job.status === "error").length;
-  $("running-count").textContent = running || failed || "";
-  $("running-count").hidden = !(running || failed);
-  $("task-label").textContent = running
-    ? "后台处理中"
-    : failed
-      ? "有任务待处理"
-      : "导入与处理";
-  $("jobs-open").dataset.state = running
-    ? "running"
-    : failed
-      ? "error"
-      : "ready";
-  $("jobs-open").setAttribute(
-    "aria-label",
-    running
-      ? `${running} 项后台处理任务，点击查看`
-      : failed
-        ? `${failed} 项任务待处理，点击查看`
-        : "导入与处理任务",
-  );
   const groups = { all:entries, active:[], attention:[], ready:[] };
   for (const job of entries) {
     const group = job.status === "running" ? "active" : job.status === "ready" ? "ready" : "attention";
     groups[group].push(job);
   }
+  const running = groups.active.length;
+  const attention = groups.attention.length;
+  $("running-count").textContent = running || attention || "";
+  $("running-count").hidden = !(running || attention);
+  $("task-label").textContent = running
+    ? "后台处理中"
+    : attention
+      ? "待处理"
+      : "导入与处理";
+  $("jobs-open").dataset.state = running
+    ? "running"
+    : attention
+      ? "error"
+      : "ready";
+  $("jobs-open").setAttribute(
+    "aria-label",
+    running
+      ? `${running} 项任务处理中`
+      : attention
+        ? `${attention} 项任务待处理`
+        : "导入与处理任务",
+  );
   if (!groups[jobFilter].length) jobFilter = "all";
   $("job-filters").hidden = !groups.active.length && !groups.attention.length;
   for (const button of $("job-filters").children) {
@@ -1062,9 +1061,11 @@ function updateProgress(scrollAnchor) {
   updateTocActive(active);
   $("position-label").dataset.progress = Math.round(progress * 100) + "%";
   $("progress-fill").style.width = `${progress * 100}%`;
+  const items = pagination ? null : epubJumpItems();
+  const ordinal = items ? items.indexOf(active) + 1 : location.index;
   $("page-label").textContent = pagination
     ? `${pagination.page + 1} / ${pagination.count} 页`
-    : `${location.index} / ${count(current)}`;
+    : ordinal ? `${ordinal} / ${items?.length || count(current)}` : "目录跳转";
   $("page-label").dataset.chapter = location.index;
   $("palm-position").textContent = pagination
     ? `${pagination.page + 1} / ${pagination.count} · ${Math.round(progress * 100)}%`
@@ -1222,7 +1223,6 @@ async function toggleBookmark() {
         const response = await postState({ bookmarkChanges: { add: [added] } });
         bookmarks = response.bookmarks;
       });
-      toast("已为这里留下书签。", { kind: "success" });
     } catch (error) {
       toast(error.message, { kind: "error" });
     }
@@ -1851,10 +1851,12 @@ async function prepareOcr(book, page, viewport, revision, root) {
       );
     root.dataset.ocr = "ready";
     if (page === location.index) {
-      $("ocr-status").textContent = data.lines.length
-        ? "文字已就绪，可直接划词。"
-        : "本页没有识别到文字。";
       clearTimeout(ocrTimer);
+      if (data.lines.length) {
+        $("ocr-status").hidden = true;
+        return;
+      }
+      $("ocr-status").textContent = "本页未识别出文字。";
       ocrTimer = setTimeout(() => {
         if (
           revision === renderRevision &&
@@ -3453,7 +3455,6 @@ async function openPalm(id) {
         keys: prefs.palmKeys,
       });
     } else await post("/api/palm", { book: id });
-    toast("已打开掌上窗口。");
   } catch (error) {
     toast(error.message, { kind: "error" });
   }
@@ -3469,16 +3470,18 @@ function updateImportControls() {
     importBusy || (!importComplete && !importFiles.length);
   $("file-input").disabled = importBusy;
   $("import-files").inert = importBusy;
+  $("import-files").hidden = importComplete;
+  $("import-submit").closest(".dialog-footer").hidden = !importFiles.length;
   $("drop-zone").setAttribute("aria-disabled", String(importBusy));
   $("import-submit").textContent = importBusy
-    ? "正在导入…"
+    ? "导入中…"
     : importComplete
       ? importedBooks.length > 1 ? "阅读第一本" : "开始阅读"
       : importRetry
         ? `重试 ${importFiles.length} 个失败文件`
         : importFiles.length
           ? `导入 ${importFiles.length} 本书`
-          : "导入书籍";
+          : "导入";
 }
 function openImport() {
   $("jobs-dialog").close();
@@ -3493,12 +3496,12 @@ function openImport() {
   $("import-files").innerHTML = "";
   $("import-result").textContent = "";
   $("import-submit").disabled = true;
-  $("import-count").textContent = "";
   updateImportControls();
   $("import-dialog").showModal();
 }
 function addFiles(files) {
-  if (importBusy) return toast("本轮正在导入，请完成后再添加文件。");
+  if (importBusy) return toast("请等当前导入完成后再添加文件。");
+  if (importRetry) $("import-result").textContent = "";
   importRetry = false;
   if (importComplete) {
     importFiles = [];
@@ -3529,9 +3532,6 @@ function renderImportFiles() {
     )
     .join("");
   updateImportControls();
-  $("import-count").textContent = importFiles.length
-    ? `${importFiles.length} 个文件`
-    : "";
 }
 async function submitImport() {
   if (importBusy) return;
@@ -3550,7 +3550,7 @@ async function submitImport() {
     for (const [index, item] of batch.entries()) {
       try {
         $("import-result").textContent =
-          `正在导入 ${index + 1} / ${batch.length}：${item.file.name}`;
+          batch.length > 1 ? `${index + 1} / ${batch.length} · ${item.file.name}` : "";
         const parameters = new URLSearchParams({
           name: item.file.name,
           parse: item.parse ? "1" : "0",
@@ -3699,7 +3699,6 @@ async function saveBookOptions() {
       location = resume || initialLocation(current);
       renderCurrent(location);
     } else renderLibrary();
-    toast("书籍设置已保存。");
     return true;
   } catch (error) {
     if (editingBook === source) {
@@ -4320,27 +4319,42 @@ function setReaderSettingsOpen(open) {
 $("reader-settings-open").onclick = () => setReaderSettingsOpen($("reader-settings").hidden);
 $("reader-settings-close").onclick = () => setReaderSettingsOpen(false);
 $("palm-settings").onclick = () => setReaderSettingsOpen($("reader-settings").hidden);
+// EPUB reading order may include a cover or several sections in one file.
+let jumpToc, jumpItems;
+function epubJumpItems() {
+  if (current?.type !== "epub" || !current.toc?.length) return null;
+  if (jumpToc !== current.toc) {
+    jumpToc = current.toc;
+    jumpItems = flatToc(jumpToc).filter(item => item.index);
+  }
+  return jumpItems.length ? jumpItems : null;
+}
 function previewJump() {
   const chapter = $("page-dialog").dataset.jump === "chapter";
   const input = $("page-jump-input");
   const number = input.valueAsNumber;
-  $("jump-preview").textContent = chapter && input.validity.valid ? chapterTitle(current, number) : "";
+  $("jump-preview").textContent = chapter && current.type !== "pdf" && input.validity.valid
+    ? epubJumpItems()?.[number - 1]?.title || chapterTitle(current, number) : "";
   if (input.validity.valid) $("jump-range").value = number;
 }
 function setJumpMode(mode) {
   const chapter = mode === "chapter", pdf = current.type === "pdf";
-  const total = chapter ? count(current) : pagination.count;
+  const items = epubJumpItems();
+  const total = chapter ? items?.length || count(current) : pagination.count;
+  $("jump-modes").querySelector('[data-jump="chapter"]').textContent = items ? "目录序号" : "全书章节";
   $("page-dialog").dataset.jump = mode;
   $("jump-modes").hidden = !pagination || pdf;
   for (const button of $("jump-modes").children)
     button.setAttribute("aria-pressed", String(button.dataset.jump === mode));
-  $("page-jump-label").textContent = pdf ? "PDF 文件页序" : chapter ? "章节序号" : "本章页码";
+  $("page-jump-label").hidden = !$("jump-modes").hidden;
+  $("page-jump-label").textContent = pdf ? "PDF 文件页序" : items ? "目录序号" : "章节序号";
   const input = $("page-jump-input");
   input.setAttribute("aria-label", chapter && !pdf ? "目标章节" : "目标页码");
   input.max = $("jump-range").max = total;
-  input.value = chapter ? location.index : pagination.page + 1;
+  input.value = !chapter ? pagination.page + 1
+    : items ? Math.max(1, items.indexOf(activeTocItem()) + 1) : location.index;
   $("jump-range").hidden = total < 2;
-  $("page-jump-total").textContent = `共 ${total} ${pdf || !chapter ? "页" : "章"}`;
+  $("page-jump-total").textContent = `共 ${total} ${pdf || !chapter ? "页" : items ? "项" : "章"}`;
   previewJump();
 }
 $("jump-modes").onclick = event => {
@@ -4382,7 +4396,11 @@ $("page-jump-form").onsubmit = (event) => {
     updateProgress();
     saveTimer = setTimeout(() => savePosition().catch(() => {}), 400);
     $("reader-back").disabled = false;
-  } else navigate(page);
+  } else {
+    const item = epubJumpItems()?.[page - 1];
+    if (item) navigate(item.index, { fragment:item.fragment || "" });
+    else navigate(page);
+  }
 };
 $("previous-button").onclick = $("palm-previous").onclick = () => flip(-1);
 $("next-button").onclick = $("palm-next").onclick = () => flip(1);
@@ -5089,7 +5107,7 @@ try {
   window.addEventListener("blur", () => savePosition(true).catch(() => {}));
 } catch (error) {
   $("startup").textContent = window.webkit?.messageHandlers?.appNative
-    ? "暂时无法打开书库。请重新打开页间，已保存的资料会保留。 " + error.message
+    ? "无法打开书库，请重新打开页间。 " + error.message
     : "新版需要本地阅读服务。请双击 start.command 启动，再刷新页面。 " +
       error.message;
   console.error(error);

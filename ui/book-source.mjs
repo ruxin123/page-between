@@ -36,7 +36,8 @@ function metadataText(value) {
 export function metadataHTML(detail) {
   const fields = [["出版社", detail.publisher], ["年份", detail.year], ["语言", detail.language], ["页数", detail.pages], ["章节", detail.chapter_count], ["字数", wordsLabel(detail.words)], ["状态", serialLabel(detail.serial)], ["文件", [detail.format?.toUpperCase(), detail.size_mb ? detail.size_mb + " MB" : ""].filter(Boolean).join(" · ")], ["ISBN", detail.isbn], ["系列", detail.series], ["版次", detail.edition], ["译者", detail.translator], ["分类", detail.categories || detail.category], ["评分", isNovel(detail) ? "" : detail.rating]];
   const facts = fields.map(([name, value]) => [name, metadataText(value)]).filter(([, value]) => value);
-  return `<dl class="source-metadata">${facts.map(([name, value]) => `<div><dt>${name}</dt><dd>${esc(value)}</dd></div>`).join("")}</dl>${detail.description ? `<section class="source-description"><h2>简介</h2><p>${esc(detail.description)}</p></section>${detail.description_truncated ? '<span class="source-excerpt">简介节选</span>' : ""}` : ""}`;
+  const metadata = facts.length ? `<dl class="source-metadata">${facts.map(([name, value]) => `<div><dt>${name}</dt><dd>${esc(value)}</dd></div>`).join("")}</dl>` : "";
+  return `${metadata}${detail.description ? `<section class="source-description"><h2>${detail.description_truncated ? "简介节选" : "简介"}</h2><p>${esc(detail.description)}</p></section>` : ""}`;
 }
 
 export function createBookSource({ api, post, refresh }) {
@@ -230,7 +231,7 @@ export function createBookSource({ api, post, refresh }) {
       await refresh();
       location.hash = readLink(value);
     } catch (error) {
-      if (tasks.get(value.ref) === value) { value.note = "书库刷新未完成，请再次点击开始阅读。"; renderTask(); }
+      if (tasks.get(value.ref) === value) { value.note = "暂时无法打开，请重试。"; renderTask(); }
     }
   }
   async function monitor(task) {
@@ -592,7 +593,7 @@ export function createBookSource({ api, post, refresh }) {
     const version = ++detailRevision;
     $("[data-catalog]").hidden = true;
     $("[data-detail-page]").hidden = false;
-    $("[data-detail]").innerHTML = '<p role="status">正在读取版本…</p>';
+    $("[data-detail]").innerHTML = '<p role="status">正在加载…</p>';
     $("[data-detail-status]").textContent = "";
     page.closest(".workspace-main").scrollTop = 0;
     try {

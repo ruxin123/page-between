@@ -14,11 +14,11 @@ export function translationSettingsMarkup(config, saved) {
    <fieldset data-translation-model ${inherited || config.provider === "google" ? "disabled hidden" : ""}>
     <legend class="visually-hidden">翻译模型</legend>
     <label class="service-field">服务地址<input name="baseUrl" type="url" required maxlength="2048" autocomplete="off" spellcheck="false" placeholder="https://…/v1" value="${escapeHTML(config.baseUrl)}"></label>
-    <label class="service-field">模型名称<input name="model" type="text" required maxlength="200" autocomplete="off" spellcheck="false" value="${escapeHTML(config.model)}" placeholder="模型 ID"></label>
-    <label class="service-field">API Key<input name="key" type="password" maxlength="4096" autocomplete="new-password" placeholder="${config.hasKey ? "已保存，留空保持现有凭据" : "本机模型可留空"}"></label>
+    <label class="service-field">模型 ID<input name="model" type="text" required maxlength="200" autocomplete="off" spellcheck="false" value="${escapeHTML(config.model)}"></label>
+    <label class="service-field">API Key<input name="key" type="password" maxlength="4096" autocomplete="new-password" placeholder="${config.hasKey ? "留空沿用原密钥" : "本机模型可留空"}"></label>
     ${config.hasKey ? '<label class="setting-check">移除翻译专用凭据<input name="removeKey" type="checkbox"></label>' : ""}
    </fieldset>
-   <div class="service-actions"><button type="submit" class="primary-button">保存设置</button><button type="button" class="secondary-button" data-test>测试连接</button><button type="button" class="ghost-button" data-reset>还原修改</button></div>
+   <div class="service-actions"><button type="submit" class="primary-button">保存设置</button><button type="button" class="secondary-button" data-test>测试连接</button><button type="button" class="ghost-button" data-reset>撤销更改</button></div>
   </fieldset><p class="service-result" data-result role="status" aria-live="polite"></p>
  </form>`;
 }

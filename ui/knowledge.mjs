@@ -36,7 +36,7 @@ export function decorateReferences(root) {
   }
 }
 
-export function createBookSearch({ post, toast, getContext, openSource }) {
+export function createBookSearch({ post, getContext, openSource }) {
   const $ = (id) => document.getElementById(id);
   const dialog = $("knowledge-dialog"),
     input = $("knowledge-query"),
@@ -54,19 +54,31 @@ export function createBookSearch({ post, toast, getContext, openSource }) {
     recapButton.disabled = !input.value.trim() || !!active?.recapPending;
   }
 
-  function renderResults(run, entries) {
+  function renderResults(run, entries, pending = false) {
     const open = new Set(
       [...results.querySelectorAll('[aria-expanded="true"]')].map((button) =>
         run.entries[Number(button.dataset.knowledgePreview)]?.id,
       ),
     );
     run.entries = entries;
+    const prefix = `《${context.title}》 · `;
     results.innerHTML = entries.length
       ? entries.map((entry, index) => {
         const expanded = open.has(entry.id);
-        return `<article class="knowledge-result"><button type="button" data-knowledge-preview="${index}" aria-expanded="${expanded}">${entry.label ? `<strong>${escapeHTML(entry.label)}</strong>` : ""}<span>${escapeHTML(entry.text.slice(0, 140))}</span><small>${escapeHTML(entry.citation)}</small></button><div class="knowledge-preview"${expanded ? "" : " hidden"}><p>${escapeHTML(entry.text)}</p><button type="button" class="secondary-button" data-knowledge-jump="${index}">前往原文</button></div></article>`;
+        const citation = entry.citation || "";
+        const location = citation.startsWith(prefix) ? citation.slice(prefix.length) : citation;
+        const label = entry.label && !entry.text.startsWith(entry.label) ? entry.label : "";
+        const showLocation = location && location !== entry.text.trim() && location !== label;
+        return `<article class="knowledge-result">
+          <button type="button" data-knowledge-preview="${index}" aria-expanded="${expanded}" title="${escapeHTML(citation)}">
+            ${label ? `<strong>${escapeHTML(label)}</strong>` : ""}
+            <span>${escapeHTML(entry.text)}</span>
+            ${showLocation ? `<small>${escapeHTML(location)}</small>` : ""}
+          </button>
+          <div class="knowledge-preview"${expanded ? "" : " hidden"}><button type="button" class="secondary-button" data-knowledge-jump="${index}">前往原文</button></div>
+        </article>`;
       }).join("")
-      : run.query ? '<div class="empty-state">未找到相关内容</div>' : "";
+      : run.query && !pending ? '<div class="empty-state">未找到相关内容</div>' : "";
   }
 
   async function semantic(run) {
@@ -81,7 +93,7 @@ export function createBookSearch({ post, toast, getContext, openSource }) {
         if (!current(run) || !result.available) return;
         status.textContent = [run.coverage, result.pending ? "正在补充相近段落…" : result.limited ? "部分内容支持语义查找" : ""].filter(Boolean).join(" · ");
         if (!result.pending || !run.entries.length)
-          renderResults(run, result.results);
+          renderResults(run, result.results, result.pending);
         if (result.pending) await new Promise(resolve => setTimeout(resolve, 300));
       } while (result.pending && current(run));
     } catch {
@@ -200,7 +212,6 @@ export function createBookSearch({ post, toast, getContext, openSource }) {
     const book = context.book;
     dialog.close();
     openSource(book, source.position);
-    toast("已前往来源，可用返回按钮回到刚才的位置。");
   }
 
   $("knowledge-form").onsubmit = (event) => {

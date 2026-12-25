@@ -133,14 +133,13 @@ export function createTutor({
     $("ai-submit").disabled =
       pending || active?.messages.at(-1)?.status === "generating";
     $("ai-submit").textContent = pending
-      ? "生成中…"
+      ? "发送中…"
       : active
         ? "继续提问"
         : "发送提问";
     const generating = active?.messages.at(-1)?.status === "generating";
     keep.disabled = pending || generating;
     $("ai-stop").hidden = !generating;
-    $("ai-progress").hidden = !pending && !generating;
     imageControls();
     if (
       active?.messages.at(-1)?.status === "generating" &&
@@ -349,8 +348,6 @@ export function createTutor({
       previousKnowledge = $("ai-previous-knowledge").checked;
     pending = true;
     showConversation();
-    $("ai-progress").textContent =
-      "回答逐段显示，可停止或继续阅读；内容与引用保存在本书记录中。";
     try {
       if (outgoing) {
         if (sendImage)

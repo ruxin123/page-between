@@ -50,6 +50,7 @@ export function createBookSourceSettings({ api, post, toast }) {
             [key]: toggle ? input.checked : input.valueAsNumber,
           });
           config[key] = values[key];
+          if (key === "download") syncDownloadButtons();
         } catch (error) {
           input[field] = config[key];
           toast(error.message, { kind:"error" });
@@ -59,6 +60,14 @@ export function createBookSourceSettings({ api, post, toast }) {
       };
     }
     const list = section.querySelector("[data-discussions]");
+    function syncDownloadButtons() {
+      for (const row of list.children) {
+        const blocked = config.download === 0 && !row.dataset.status;
+        const button = row.querySelector("button");
+        button.disabled = blocked || row.dataset.stopping === "true";
+        button.title = blocked ? "下载条数为 0" : "";
+      }
+    }
     let timer;
     async function progress() {
       clearTimeout(timer);
@@ -84,8 +93,8 @@ export function createBookSourceSettings({ api, post, toast }) {
           label.textContent = `${prefix} ${task.done} / ${task.total} 章`.trim();
           const button = row.querySelector("button");
           button.hidden = task.done === task.total;
-          button.disabled = task.stopping;
-          button.textContent = task.running ? "暂停" : task.done || task.error ? "继续下载" : "补下评论";
+          row.dataset.stopping = String(task.stopping);
+          button.textContent = task.running ? "暂停" : task.done || task.error ? "继续下载" : "下载评论";
           button.onclick = async () => {
             clearTimeout(timer);
             button.disabled = true;
@@ -101,6 +110,7 @@ export function createBookSourceSettings({ api, post, toast }) {
             }
           };
         }
+        syncDownloadButtons();
         if (tasks.some(t => t.running)) timer = setTimeout(progress, 2000);
       } catch (error) {
         toast(error.message, { kind:"error" });
@@ -123,17 +133,17 @@ export function createBookSourceSettings({ api, post, toast }) {
       </section>
       <section class="settings-section comment-settings">
         <h2>番茄离线评论</h2>
-        <label class="setting-row">每段显示条数<input name="display" type="number" min="1" step="1" required></label>
-        <label class="setting-row">每段下载条数<input name="download" type="number" min="0" step="1" required></label>
-        <label class="setting-row">段尾显示评论总数<input name="showCount" type="checkbox" role="switch" class="ui-switch"></label>
-        <p>章评使用相同条数。下载填 0 可关闭后续下载，已存评论保留。</p>
+        <label class="setting-row">显示条数<input name="display" type="number" min="1" step="1" required></label>
+        <label class="setting-row">下载条数<input name="download" type="number" min="0" step="1" required></label>
+        <label class="setting-row">气泡显示总数<input name="showCount" type="checkbox" role="switch" class="ui-switch"></label>
+        <p>每段和每章分别计数。下载条数设为 0 可关闭后续下载。</p>
         <div data-discussions></div>
       </section>
       <form class="service-form"><div class="service-heading"><span class="service-symbol">${icon("search")}</span><div><h2>Z-Library</h2></div></div><fieldset><legend class="visually-hidden">书源账号</legend>
-        <label class="service-field">账号邮箱<input name="email" type="email" required maxlength="320" autocomplete="username" value="${escapeHTML(config.email)}"></label>
-        <label class="service-field">密码<input name="password" type="password" maxlength="4096" autocomplete="new-password" placeholder="${config.hasPassword ? "已保存，留空保持现有密码" : "填写账号密码"}"></label>
+        <label class="service-field">邮箱<input name="email" type="email" required maxlength="320" autocomplete="username" value="${escapeHTML(config.email)}"></label>
+        <label class="service-field">密码<input name="password" type="password" maxlength="4096" autocomplete="new-password" placeholder="${config.hasPassword ? "留空沿用原密码" : ""}"></label>
         <div class="service-actions"><button class="primary-button" type="submit">保存设置</button><button class="secondary-button" type="button" data-test ${config.hasPassword ? "" : "disabled"}>测试连接</button><a href="#/source">去找书</a></div></fieldset><p class="service-result" data-result role="status" aria-live="polite"></p></form>
-        <div class="source-component" ${config.installed ? "hidden" : ""}><p data-component-state>搜索组件未安装</p><button class="secondary-button" data-install ${config.installed ? "hidden" : ""}>安装组件</button></div>`;
+        <div class="source-component" ${config.installed ? "hidden" : ""}><button class="secondary-button" data-install ${config.installed ? "hidden" : ""}>安装搜索组件</button></div>`;
       commentSettings(config.comments || { display:20, download:20, showCount:true });
       updateFolders(config.folders || [], config.downloadFolders);
       panel.querySelector(".destinations").onchange = changeFolder;
@@ -201,8 +211,7 @@ export function createBookSourceSettings({ api, post, toast }) {
         try {
           let task = await post("/api/book-source/install", {});
           while (task.status === "running") {
-            panel.querySelector("[data-component-state]").textContent =
-              "正在安装…";
+            button.textContent = "安装中…";
             await new Promise((resolve) => setTimeout(resolve, 1500));
             task = await api("/api/book-source/component");
           }
@@ -211,6 +220,7 @@ export function createBookSourceSettings({ api, post, toast }) {
           button.hidden = true;
           panel.querySelector(".source-component").hidden = true;
         } catch (error) {
+          button.textContent = "重新安装搜索组件";
           message(error.message, "error");
         } finally {
           button.disabled = false;

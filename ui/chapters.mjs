@@ -33,15 +33,15 @@ export function createChapterEditor({
     index = Math.max(1, Math.min(number, book.chapters.length));
     $("chapters-title").value = split?.title || book.chapters[index - 1].title;
     $("chapters-current").textContent = split
-      ? "从选中位置开始新章节"
-      : `第 ${index} 个章节`;
+      ? "所选原文"
+      : `目录第 ${index} 项`;
     $("chapters-save").textContent = split ? "设为章节起点" : "保存标题";
     $("chapters-merge").hidden = !!split;
     $("chapters-merge").disabled = index === 1 || !book.parseEnabled;
     $("chapters-save").disabled = !book.parseEnabled;
     $("chapters-undo").disabled = !book.previousContentUrl;
     $("chapters-auto").textContent = book.parseEnabled
-      ? "重新识别目录"
+      ? "开始识别"
       : "识别章节并启用导航";
     $("chapters-preview").hidden = !split;
     $("chapters-preview").textContent = split?.text || "";
@@ -55,7 +55,7 @@ export function createChapterEditor({
     book = getBook(id);
     if (!book || book.type !== "txt") return;
     if (book.processing === "pending")
-      return toast("正在整理这本书的目录，请完成后再调整。");
+      return toast("正在整理目录，请稍后再试。");
     split = selection;
     $("chapters-book").textContent = book.title;
     $("chapters-search").value = "";
@@ -98,7 +98,7 @@ export function createChapterEditor({
       await changed(source.id, resume);
       if (action === "split") {
         $("chapters-dialog").close();
-        toast("已设为章节起点，阅读位置已保留。", { kind: "success" });
+        toast("已设为章节起点。", { kind: "success" });
       } else {
         select(
           Math.min(
@@ -109,7 +109,7 @@ export function createChapterEditor({
         $("chapters-status").textContent =
           action === "undo"
             ? "已恢复上一版目录。"
-            : "目录已保存，阅读位置已保留。";
+            : "目录已保存。";
       }
     } catch (error) {
       $("chapters-status").textContent = error.message;

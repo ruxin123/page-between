@@ -131,9 +131,8 @@
             <section class="settings-section keyboard-help">
               <h2>快捷键</h2>
               <dl>
-                <dt>搜索书库或找书</dt><dd>⌘ K</dd>
-                <dt>阅读时查找章节</dt><dd>⌘ K</dd>
-                <dt>书内检索</dt><dd>⌘ F</dd>
+                <dt>搜索书籍或章节</dt><dd>⌘ K</dd>
+                <dt>书内搜索</dt><dd>⌘ F</dd>
                 <dt>添加或移除书签</dt><dd>⌘ B</dd>
                 <dt>专注阅读</dt><dd>F</dd>
                 <dt>复制选段</dt><dd>⌘ C</dd>
@@ -290,7 +289,7 @@
         <div class="reader-sky" aria-hidden="true"></div>
         <div class="reader-actions">
           <div id="reader-pinned-tools" class="reader-pinned-tools"></div>
-          <button class="icon-button" id="chapter-comments" aria-label="查看章评与段评设置" title="章评与段评设置" aria-haspopup="dialog" aria-expanded="false" hidden><i data-icon="discussion"></i></button>
+          <button class="icon-button" id="chapter-comments" aria-label="查看章评" title="查看章评" aria-haspopup="dialog" aria-expanded="false" hidden><i data-icon="discussion"></i></button>
           <button id="reading-records" aria-label="页边" aria-controls="reading-margins" aria-expanded="false"><i data-icon="history"></i><span>页边</span></button>
 
           <button
@@ -305,8 +304,8 @@
           <button
             class="icon-button"
             id="knowledge-open"
-            aria-label="书内检索与引用"
-            title="书内检索与引用 · ⌘F"
+            aria-label="书内搜索"
+            title="书内搜索 · ⌘F"
           >
             <i data-icon="search"></i>
           </button>
@@ -546,7 +545,7 @@
       >
         <i data-icon="translate"></i>翻译
       </button>
-      <button id="search-selection"><i data-icon="search"></i>查书内</button>
+      <button id="search-selection"><i data-icon="search"></i>书内搜索</button>
       <button id="save-selection" aria-label="保存到页边" type="button">保存</button>
       <button id="selection-more-toggle" popovertarget="selection-more-menu" aria-label="更多选段操作">⋯</button>
     </div>
@@ -738,11 +737,11 @@
     </aside>
     <dialog id="knowledge-dialog" class="modal-shell knowledge-dialog" aria-labelledby="knowledge-heading">
       <header class="dialog-heading">
-        <h2 id="knowledge-heading">查书内</h2
+        <h2 id="knowledge-heading">书内搜索</h2
         ><button
           id="knowledge-close"
           class="icon-button"
-          aria-label="关闭书内检索"
+          aria-label="关闭书内搜索"
         >
           <i data-icon="close"></i>
         </button>
@@ -755,12 +754,12 @@
               id="knowledge-query"
               type="search"
               maxlength="6000"
-              placeholder="人物、原文、公式或问题"
+              placeholder="人物、关键词或公式"
             /><button class="primary-button" type="submit">查找</button>
           </div>
           <div class="knowledge-actions">
             <label class="knowledge-scope">
-              <input id="knowledge-previous" type="checkbox" title="取消勾选后查全书" />截至当前位置
+              <input id="knowledge-previous" type="checkbox" title="取消勾选后查全书" />只搜当前位置之前
             </label>
             <button id="knowledge-recap-button" class="secondary-button" type="button" title="用已配置的 AI 根据原文回顾" disabled>AI 回顾</button>
           </div>
@@ -809,7 +808,6 @@
           </div>
           <img id="question-image" alt="选中的原书完整图表" hidden />
           <div id="ai-messages" class="ai-messages" aria-live="polite"></div>
-          <p id="ai-progress" class="setting-note" role="status" hidden></p>
         </div>
         <form id="ai-question-form">
           <div id="question-tasks" class="question-tasks" hidden></div>
@@ -869,10 +867,9 @@
         <div id="import-result" class="import-result" role="status"></div>
       </div>
       <div class="dialog-footer">
-        <span id="import-count"></span>
         <div class="dialog-actions">
           <button class="secondary-button" id="import-library" hidden>回到书库</button>
-          <button class="primary-button" id="import-submit" disabled>导入书籍</button>
+          <button class="primary-button" id="import-submit" disabled>导入</button>
         </div>
       </div>
     </dialog>
@@ -1023,7 +1020,7 @@
               将替换当前目录，可恢复上一版。
             </p>
             <button id="chapters-auto" class="secondary-button">
-              重新识别目录
+              开始识别
             </button>
           </details>
         </div>
@@ -1177,33 +1174,33 @@
         </section>
       </div>
     </dialog>
-    <dialog id="page-dialog" popover aria-labelledby="page-jump-heading">
+    <dialog id="page-dialog" popover aria-label="阅读跳转">
       <form id="page-jump-form" class="modal-form">
         <div class="dialog-heading">
-          <h2 id="page-jump-heading">跳到这里</h2>
+          <div id="jump-modes" role="group" aria-label="跳转范围" hidden>
+            <button type="button" data-jump="page">本章页码</button>
+            <button type="button" data-jump="chapter">全书章节</button>
+          </div>
+          <label id="page-jump-label" for="page-jump-input">页码</label>
           <button
             type="button"
             id="page-jump-close"
             class="icon-button"
-            aria-label="关闭页码跳转"
+            aria-label="关闭跳转"
           >
             <i data-icon="close"></i>
           </button>
         </div>
         <div class="dialog-body">
-          <div id="jump-modes" role="group" aria-label="跳转范围" hidden>
-            <button type="button" data-jump="page">本章页码</button>
-            <button type="button" data-jump="chapter">全书章节</button>
-          </div>
-          <label class="dialog-field"
-            ><span id="page-jump-label">页码</span
-            ><input
+          <div class="dialog-field">
+            <input
               id="page-jump-input"
               type="number"
               min="1"
               required
               aria-label="目标页码"
-          /></label>
+            />
+          </div>
           <input id="jump-range" type="range" min="1" step="1" aria-label="选择跳转位置">
           <output id="jump-preview" for="page-jump-input jump-range"></output>
         </div>

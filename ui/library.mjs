@@ -261,14 +261,14 @@ export function createLibraryView(doc) {
       if (focusedCard && !focusedCard.hidden && doc.activeElement !== active)
         active.focus({ preventScroll: true });
       $("library-empty").hidden = selected.length > 0;
+      $("library-summary").hidden = !selected.length;
       $("empty-title").textContent = !books.length
-        ? "暂无书籍"
-        : filter === "pinned" && !query
-          ? "暂无常读书籍"
-          : "未找到书籍";
-      $("empty-action").textContent = books.length
-        ? "查看全部书籍"
-        : "导入书籍";
+        ? state.folder ? "文件夹为空" : "暂无书籍"
+        : query.trim() ? "未找到匹配的书籍"
+        : filter === "pinned" ? "暂无常读书籍"
+        : "此分类暂无书籍";
+      $("empty-action").textContent = !books.length ? "导入书籍"
+        : query.trim() && filter === "all" ? "清除搜索" : "清除筛选";
       $("empty-action").dataset.emptyAction = books.length ? "clear" : "import";
       if (focusedCard?.hidden)
         (

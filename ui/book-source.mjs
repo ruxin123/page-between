@@ -1,3 +1,4 @@
+import { createSourceTranslation } from "./source-translation.mjs";
 import { createFanqieFeed } from "./fanqie-feed.mjs";
 import { paperFilters, paperRow, paperDetail } from "./papers.mjs";
 import { scene } from "./lake.mjs";
@@ -95,6 +96,7 @@ export function createBookSource({ api, post, refresh, library, saveFeed, toast 
   page.addEventListener("error", event => {
     if (event.target.matches?.("[data-source-cover]")) event.target.remove();
   }, true);
+  const translation = createSourceTranslation({ page, api, post, toast });
   const sourceWeb = $("[data-source-web]");
   if (sourceWeb) sourceWeb.onclick = () => native.postMessage({ action: "bookSource" });
   let supported, formatsRequest;
@@ -372,6 +374,7 @@ export function createBookSource({ api, post, refresh, library, saveFeed, toast 
     results.classList.toggle("source-novel-grid", !browsing && isFanqie() && rows.length > 0);
     if (!prepared) {
       results.innerHTML = rowMarkup(rows, empty);
+      if (!isFanqie() && !browsing) translation.results(results, rows);
       if (ranked) showRanks();
       return;
     }
@@ -486,6 +489,7 @@ export function createBookSource({ api, post, refresh, library, saveFeed, toast 
     }
   }
   async function search(more = false) {
+    translation.close();
     const version = ++revision, form = searchForm;
     const provider = form.elements.provider.value;
     if (!more) {
@@ -588,6 +592,7 @@ export function createBookSource({ api, post, refresh, library, saveFeed, toast 
   }
   smallScreen.addEventListener("change", updateHeading);
   function providerFields() {
+    translation.updateQuery();
     const fanqie = isFanqie(), paper = isArxiv();
     page.dataset.provider = searchForm.elements.provider.value;
     $(".discovery-sky").innerHTML = scene(paper ? "observatory" : "headland");
@@ -613,6 +618,7 @@ export function createBookSource({ api, post, refresh, library, saveFeed, toast 
     else focusSearch();
   });
   provider.onchange = () => {
+    translation.close();
     const from = page.dataset.provider;
     const wasDetail = $("[data-catalog]").hidden;
     if (!wasDetail) listScroll = scroller.scrollTop;
@@ -669,6 +675,7 @@ export function createBookSource({ api, post, refresh, library, saveFeed, toast 
     }
   }
   function leave() {
+    translation.close();
     if (!$("[data-catalog]").hidden) listScroll = scroller.scrollTop;
     detailRevision++;
   }
@@ -714,10 +721,13 @@ export function createBookSource({ api, post, refresh, library, saveFeed, toast 
     }
     const button = event.target.closest("[data-index]");
     if (!button) return;
+    const selection = window.getSelection();
+    if (!isFanqie() && !selection?.isCollapsed && button.contains(selection?.anchorNode)) return;
     const row = rows[Number(button.dataset.index)];
     location.hash = "#/source/book/" + encodeURIComponent(row.ref);
   };
   async function showDetail(ref) {
+    translation.close();
     const row = rows.find(row => row.ref === ref) || { ref };
     if (!$("[data-catalog]").hidden && !page.hidden) listScroll = scroller.scrollTop;
     selected = row;
@@ -750,6 +760,7 @@ export function createBookSource({ api, post, refresh, library, saveFeed, toast 
       const canImport = !!supportedFormats?.has(format) && !tooLarge;
       const controls = `<div class="source-acquire"><button data-download data-available="${canImport}" class="primary-button" ${canImport ? "" : "disabled"}>${canImport ? icon("import") + "下载导入" : tooLarge ? "超过 200 MB" : supportedFormats ? "暂不支持此格式" : "暂时无法确认格式"}</button>${!supportedFormats ? '<button data-retry-formats class="secondary-button">重试</button>' : ""}<label ${canImport && !isNovel(book) ? "" : "hidden"}><input type="checkbox" class="ui-switch" role="switch" data-parse ${["pdf", "txt", "djvu"].includes(format) ? "checked" : ""}>文档解析</label></div>`;
       $("[data-detail]").innerHTML = ref.startsWith("arxiv:") ? paperDetail(book, controls) : `<div class="source-detail-hero">${sourceCover(book, true)}<div class="source-detail-title"><h1 tabindex="-1">${esc(book.title || "未命名")}</h1>${book.author || (isNovel(book) && book.rating) ? `<p class="source-author">${book.author ? `<span>${esc(book.author)}</span>` : ""}${isNovel(book) ? ratingBadge(book.rating) : ""}</p>` : ""}${controls}</div></div><div class="source-detail-body">${metadataHTML(book)}</div>`;
+      if (!isNovel(book)) translation.detail($("[data-detail]"), book);
       $("[data-download]").onclick = () => canOpenImport(tasks.get(ref)) ? openDownloaded(tasks.get(ref)) : download({ ...book, ref });
       const retry = $("[data-retry-formats]");
       if (retry) retry.onclick = () => showDetail(ref);
@@ -790,6 +801,7 @@ export function createBookSource({ api, post, refresh, library, saveFeed, toast 
         catch { location.hash = "#/source"; }
         return;
       }
+      translation.close();
       detailRevision++;
       $("[data-catalog]").hidden = false;
       $("[data-detail-page]").hidden = true;

@@ -128,11 +128,15 @@ def purge_automatic_history(root=None):
 
 
 def prepare(book, payload):
-    source = payload.get("source")
-    if not isinstance(source, dict):
-        raise ValueError("请先选择需要翻译的文字。")
-    source = ai_tutor.source_for(book, {key: value for key, value in source.items() if key != "image"})
-    source["kind"] = "table" if payload["source"].get("kind") == "table" else "text"
+    if book is None:
+        # Catalog translations are transient and have no library position or book context.
+        source = {"kind": "text", "quote": "", "context": ""}
+    else:
+        source = payload.get("source")
+        if not isinstance(source, dict):
+            raise ValueError("请先选择需要翻译的文字。")
+        source = ai_tutor.source_for(book, {key: value for key, value in source.items() if key != "image"})
+        source["kind"] = "table" if payload["source"].get("kind") == "table" else "text"
     text = payload.get("text", source["quote"])
     if not isinstance(text, str) or not text.strip() or len(text) > 6000:
         raise ValueError("请填写不超过 6000 字符的原文。")
@@ -397,7 +401,7 @@ def start(book, payload):
             if finished:
                 del JOBS[finished]
         ident = uuid.uuid4().hex
-        job = {"id": ident, "book": book["id"], "status": "running", "createdAt": now,
+        job = {"id": ident, "book": book["id"] if book else None, "status": "running", "createdAt": now,
                "working": True, "control": {"event": threading.Event()}}
         JOBS[ident] = job
     threading.Thread(target=run, args=(book, prepared, config, job), daemon=True).start()
@@ -447,7 +451,7 @@ def task(book, ident):
         if not isinstance(ident, str) or not re.fullmatch(r"[0-9a-f]{32}", ident):
             raise ValueError("翻译任务标识无效。")
         job = JOBS.get(ident)
-        if not job or job["book"] != book["id"]:
+        if not job or job["book"] != (book["id"] if book else None):
             raise ValueError("找不到这次翻译，请重新发起。")
         return copy.deepcopy({key: value for key, value in job.items() if key not in {"control", "working"}})
 
@@ -457,7 +461,7 @@ def cancel(book, ident):
         if not isinstance(ident, str) or not re.fullmatch(r"[0-9a-f]{32}", ident):
             raise ValueError("翻译任务标识无效。")
         job = JOBS.get(ident)
-        if not job or job["book"] != book["id"]:
+        if not job or job["book"] != (book["id"] if book else None):
             raise ValueError("找不到这次翻译。")
         if job["status"] == "running":
             job["control"]["event"].set()

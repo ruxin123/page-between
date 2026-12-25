@@ -53,6 +53,24 @@ export function createTranslation({
     .forEach((node) => (node.innerHTML = icon(node.dataset.icon)));
 
   const message = (text) => ($("translation-status").textContent = text);
+  function translationError(text) {
+    message(text);
+    if ($("translation-provider").value !== "google") return;
+    if (!aiReady) {
+      $("translation-settings").hidden = false;
+      return;
+    }
+    const alternate = document.createElement("button");
+    alternate.type = "button";
+    alternate.className = "catalog-action";
+    alternate.textContent = "改用 AI 翻译";
+    alternate.onclick = () => {
+      $("translation-provider").value = "ai";
+      refreshDropdown($("translation-provider"));
+      translate();
+    };
+    $("translation-status").append(" ", alternate);
+  }
   const showContent = () => {
     $("translation-content").hidden = false;
     $("translation-history").hidden = true;
@@ -174,8 +192,8 @@ export function createTranslation({
       $("translation-submit").disabled = false;
       $("translation-retry").disabled = false;
       panel.removeAttribute("aria-busy");
-      message(error.message || "翻译没有完成，请重试。");
       $("translation-settings").hidden = $("translation-provider").value !== "ai";
+      translationError(error.message || "翻译没有完成，请重试。");
     };
     try {
       const job = await post("/api/translation/start", {
@@ -203,7 +221,8 @@ export function createTranslation({
         $("translation-retry").disabled = false;
         panel.removeAttribute("aria-busy");
         if (value.status === "ready") showResult(value.result);
-        else message(value.error || "已停止翻译。");
+        else if (value.error) translationError(value.error);
+        else message("已停止翻译。");
       };
       const poll = async () => {
         try {

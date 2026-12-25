@@ -181,6 +181,7 @@ def verify(app, epubcheck=None, samples=()):
                 "/ui/lake.mjs",
                 "/assets/paper-boat.png",
                 "/ui/book-source.mjs",
+                "/ui/source-translation.mjs",
                 "/ui/papers.mjs",
                 "/ui/fanqie-comments.mjs",
                 "/ui/navigation.mjs",
@@ -540,6 +541,17 @@ def verify(app, epubcheck=None, samples=()):
                 json.dumps({"prefs": {"fontSize": 23}}).encode(),
                 content_type="application/json",
             )
+            catalog_url = "/api/book-source/translation"
+            catalog_payload = {"text": "A short abstract about $x$.", "provider": "ai"}
+            catalog_job = json.loads(request(catalog_url, json.dumps(catalog_payload).encode(), content_type="application/json")[2])
+            deadline = time.monotonic() + 20
+            while catalog_job["status"] == "running" and time.monotonic() < deadline:
+                time.sleep(.05)
+                catalog_job = json.loads(request(catalog_url + "?id=" + catalog_job["id"])[2])
+            assert catalog_job["status"] == "ready" and "<math" in catalog_job["result"]["html"], catalog_job
+            assert json.loads(received[-1]["messages"][1]["content"])["nearbyContext"] == ""
+            request(catalog_url + "?id=" + catalog_job["id"], authenticated=False, expected_status=401)
+            request("/api/translation/task?book=" + book["id"] + "&id=" + catalog_job["id"], expected_status=400)
             translation_payload = {"book": book["id"], "source": {"quote": r"An injective map $f:A\to B$.", "context": "A one-to-one function.", "position": {"index": 1}}}
             translated = json.loads(request("/api/translation/start", json.dumps(translation_payload).encode(), content_type="application/json")[2])
             deadline = time.monotonic() + 20

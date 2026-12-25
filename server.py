@@ -876,6 +876,8 @@ class Handler(SimpleHTTPRequestHandler):
                     }
                     return self.json({"items": book_margins.timeline(book, groups)})
                 return self.json({"items": items})
+            if route.path == "/api/book-source/translation":
+                return self.json(translation.task(None, query.get("id", [""])[0]))
             if route.path == "/api/translation/status":
                 return self.json(translation.status())
             if route.path == "/api/ai/status":
@@ -1223,6 +1225,12 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.json(fanqie_offline.read(book, payload))
             if route.path == "/api/book-source/install":
                 return self.json(book_source.install_component())
+            if route.path in {"/api/book-source/translation", "/api/book-source/translation/cancel"}:
+                if not isinstance(payload, dict):
+                    raise ValueError("翻译内容无效。")
+                if route.path.endswith("/cancel"):
+                    return self.json(translation.cancel(None, payload.get("id")))
+                return self.json(translation.start(None, payload))
             if route.path == "/api/book-source/query":
                 return self.json(book_source.call(payload))
             if route.path == "/api/book-source/dismiss":

@@ -5,7 +5,7 @@ import re
 import socket
 import time
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, build_opener
 
 from ai_tutor import NoRedirect
@@ -39,7 +39,7 @@ def request(text, source, target, control, *, timeout=25):
     if control["event"].is_set():
         raise ValueError("已停止翻译。")
     if time.time() < COOLDOWN_UNTIL:
-        raise ValueError("Google 暂时限流，请稍后重试或切换 AI 翻译。")
+        raise ValueError("Google 暂时限流，请稍后重试。")
     query = urlencode({"client": "gtx", "sl": source, "tl": target, "dt": "t", "dj": "1", "ie": "UTF-8", "oe": "UTF-8"})
     # Do not follow redirects carrying the selected text to another host.
     try:
@@ -58,9 +58,18 @@ def request(text, source, target, control, *, timeout=25):
             raise ValueError("Google 没有返回译文，请重试。")
         return translated, value.get("src", source)
     except HTTPError as error:
+        error.close()
+        if 300 <= error.code < 400:
+            # The verification URL can contain a token. Neither follow nor log it.
+            location = urlsplit(error.headers.get("Location", ""))
+            if (location.hostname in {None, "www.google.com", "sorry.google.com", "translate.google.com"}
+                    and location.path.startswith("/sorry/")):
+                COOLDOWN_UNTIL = time.time() + 60
+                raise ValueError("Google 要求验证当前网络，请一分钟后重试。") from None
+            raise ValueError("Google 翻译发生重定向，已停止请求，请检查网络。") from None
         if error.code == 429:
             COOLDOWN_UNTIL = time.time() + 60
-            raise ValueError("Google 暂时限流，请一分钟后重试或切换 AI 翻译。") from None
+            raise ValueError("Google 暂时限流，请一分钟后重试。") from None
         raise ValueError(f"Google 翻译返回 HTTP {error.code}，请稍后重试。") from None
     except (URLError, OSError, TimeoutError, socket.timeout):
         raise ValueError("无法连接 Google 翻译，请检查网络后重试，或切换 AI 翻译。") from None

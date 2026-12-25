@@ -5712,3 +5712,43 @@ body[data-mode=standard] #quick-settings :is(.setting-row,.setting-range) { font
   #position-label { font-size:0; }
   #position-label::before { display:inline; font-size:12px; margin:0; }
 }
+
+/* Search and catalog translations */
+.catalog-action {
+  display:inline-flex; align-items:center; justify-content:center; flex:none;
+  min-width:32px; min-height:32px; gap:5px; padding:4px 7px; border-radius:8px;
+  font:500 13px/1.45 system-ui,sans-serif; color:var(--accent); white-space:nowrap;
+}
+.catalog-action:hover, .catalog-action[aria-expanded=true] { background:var(--soft); }
+.catalog-action svg { width:17px; height:17px; }
+.catalog-hit { display:flex; align-items:center; border-bottom:1px solid var(--line); }
+.catalog-hit > .source-result { flex:1; min-width:0; border:0; }
+.catalog-hit > .catalog-action { margin-left:6px; color:var(--secondary); }
+.catalog-hit > .catalog-action:is(:hover,[aria-expanded=true]) { color:var(--accent); }
+.catalog-hit .source-result strong, .source-description p, .source-detail-title h1, .catalog-output {
+  user-select:text; -webkit-user-select:text;
+}
+.catalog-heading { display:flex; align-items:center; gap:10px; margin-bottom:12px; }
+.catalog-heading h2 { margin:0; }
+.catalog-translation {
+  background:var(--soft); color:var(--ink); font-size:15px; line-height:1.8;
+  overflow-wrap:anywhere; border-radius:12px; padding:12px 16px; margin:10px 0 18px;
+  min-width:0; max-width:100%; scroll-margin-top:92px;
+}
+.catalog-tools { display:flex; align-items:center; flex-wrap:wrap; gap:4px; }
+.catalog-tools .dropdown-trigger { font-size:13px; height:32px; min-height:32px; background:var(--surface); }
+.catalog-tools [data-close] { margin-inline-start:auto; }
+.catalog-translation [role=status] { color:var(--secondary); font-size:13px; }
+.catalog-translation a, .catalog-translation [data-use] { font-size:13px; color:var(--accent); }
+.catalog-output { overflow-x:auto; }
+.catalog-output:not(:empty) { margin-top:12px; }
+.catalog-output p { margin:0 0 .65em; font:inherit; }
+.catalog-output > :last-child { margin-bottom:0; }
+.catalog-output math { max-width:100%; overflow:auto; }
+@media(max-width:550px) {
+  .catalog-translation { padding:10px; }
+  .catalog-tools { gap:2px; }
+  .catalog-tools .dropdown-trigger { padding-inline:6px; gap:3px; }
+  .catalog-tools .catalog-action { padding:4px; min-width:26px; }
+  .catalog-hit > .catalog-action { align-self:start; margin:13px 0 0; }
+}

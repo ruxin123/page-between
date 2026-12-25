@@ -38,10 +38,10 @@ class Translation(unittest.TestCase):
         prompt = json.loads(messages[1]["content"])
         return json.dumps({"translation": "译文：" + prompt["original"], "detectedLanguage": "en", "explanation": "单射：不同输入对应不同输出。"})
 
-    def wait(self, ident):
+    def wait(self, ident, *, catalog=False):
         end = time.monotonic() + 5
         while time.monotonic() < end:
-            job = t.task(self.book, ident)
+            job = t.task(None if catalog else self.book, ident)
             if job["status"] != "running":
                 return job
             time.sleep(.01)
@@ -71,6 +71,65 @@ class Translation(unittest.TestCase):
         t.validate_history(self.book, self.root)
         t.favorite(self.book, result["id"], False)
         self.assertFalse(t.history_path(self.book).exists())
+
+    def test_catalog_translation_is_transient_and_isolated_from_reading(self):
+        payload = {**self.payload, "text": "A theorem about $x$.", "targetLanguage": "zh"}
+        with patch.object(t.ai_tutor, "complete", side_effect=self.provider) as provider:
+            ident = t.start(None, payload)["id"]
+            job = self.wait(ident, catalog=True)
+        self.assertEqual(job["status"], "ready", job)
+        self.assertIn("<math", job["result"]["html"])
+        prompt = json.loads(provider.call_args.args[1][1]["content"])
+        self.assertEqual(prompt["nearbyContext"], "")
+        self.assertEqual(prompt["targetLanguage"], "zh")
+        self.assertNotIn("injective", str(job))
+        for operation in [t.task, t.cancel]:
+            with self.assertRaises(ValueError):
+                operation(self.book, ident)
+        with self.assertRaises(ValueError):
+            t.favorite(self.book, job["result"]["id"], True)
+        self.assertFalse(t.history_path(self.book).exists())
+        for invalid in ["", " " * 4, "a" * 6001, 123]:
+            with self.assertRaises(ValueError):
+                t.start(None, {"text": invalid})
+
+    def test_google_challenge_and_rate_limit_pause_without_following_redirects(self):
+        requests = []
+        class Provider(BaseHTTPRequestHandler):
+            def log_message(self, *args): pass
+            def do_POST(self):
+                requests.append(self.path)
+                self.rfile.read(int(self.headers["Content-Length"]))
+                self.send_response(code)
+                self.send_header("Location", location)
+                self.end_headers()
+            do_GET = do_POST
+        http = ThreadingHTTPServer(("127.0.0.1", 0), Provider)
+        thread = threading.Thread(target=http.serve_forever, daemon=True)
+        thread.start()
+        endpoint = f"http://127.0.0.1:{http.server_port}/translate"
+        g = t.google_translation
+        try:
+            for code, location, expected, pause in [
+                (302, "https://www.google.com/sorry/index?q=secret", "验证", True),
+                (302, "/sorry/index?q=secret", "验证", True),
+                (302, endpoint + "/sorry/index?q=secret", "重定向", False),
+                (429, "", "限流", True),
+            ]:
+                requests.clear()
+                with self.subTest(location=location), patch.object(g, "ENDPOINT", endpoint), patch.object(g, "COOLDOWN_UNTIL", 0):
+                    with self.assertRaisesRegex(ValueError, expected) as error:
+                        g.request("paper", "auto", "zh-CN", {"event": threading.Event()})
+                    self.assertNotIn("secret", str(error.exception))
+                    self.assertEqual(g.COOLDOWN_UNTIL > time.time(), pause)
+                    if pause:
+                        with self.assertRaisesRegex(ValueError, "限流"):
+                            g.request("paper", "auto", "zh-CN", {"event": threading.Event()})
+                    self.assertEqual(len(requests), 1)
+        finally:
+            http.shutdown()
+            http.server_close()
+            thread.join()
 
     def test_google_http_preserves_markdown_formula_code_and_sends_no_context(self):
         received = []

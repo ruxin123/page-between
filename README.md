@@ -8,13 +8,13 @@
 
 ![书库的继续阅读卡片显示上次读到的章节和进度，下方是封面网格，左侧可按文件夹浏览](docs/screenshots/library.png)
 
-**0.5.38 新功能**　[番茄小说边下边读](#番茄小说边下边读) · [书库与封面](#书库与封面) · [阅读装饰与排版](#阅读装饰与排版)
+**0.5.39 新功能**　[番茄作者与作品](#番茄搜索推荐榜单与阅读评论) · [个性化推荐](docs/FANQIE_RECOMMENDATION.md) · [arXiv 论文](#arxiv-论文与自动归档) · [找书翻译](#划词即译)
 
 ## 下载与安装
 
-最新版本为 [**0.5.38**](https://github.com/ruxin123/page-between/releases/tag/v0.5.38)（构建 276），适用于 Apple Silicon Mac。已包含番茄小说边下边读、新版书库与阅读装饰。
+最新版本为 [**0.5.39**](https://github.com/ruxin123/page-between/releases/tag/v0.5.39)（构建 277），适用于 Apple Silicon Mac。
 
-1. [下载普通版 ZIP](https://github.com/ruxin123/page-between/releases/download/v0.5.38/page-between-0.5.38-macos-arm64.zip)，解压后将「页间.app」拖入应用程序文件夹。
+1. [下载普通版 ZIP](https://github.com/ruxin123/page-between/releases/download/v0.5.39/page-between-0.5.39-macos-arm64.zip)，解压后将「页间.app」拖入应用程序文件夹。
 2. 打开应用，点击「导入书籍」，选择文件。导入时可逐本选择是否解析文档。
 3. 点击封面开始阅读。需要 AI 或云解析时，再到「设置」配置服务。
 
@@ -24,7 +24,7 @@
 
 ## 主要功能
 
-### 界面与导航（macOS 开发版）
+### 界面与导航
 
 - **设置**　左栏按阅读、书库和服务分组，右侧只显示选中的一页。[窄窗口](docs/screenshots/settings-compact.png)点顶部的当前页名称切换。点左上角的返回按钮，回到书库、找书或刚才的阅读位置。
 - **书库**　下滑后筛选栏留在顶部。[列表视图](docs/screenshots/library-progress.png)显示章节和进度。按 **⌘K** 搜索，点右下角箭头回到顶部。
@@ -52,7 +52,7 @@
 
 番茄小说无需配置账号，仅支持免费章节。页间先读取官网正文。官网返回片段时，页间会向[第三方正文接口](https://biek.top/test_api.php?api=60e8e605fe29d69bcc923ed919d62ffd)发送公开章节 ID，并核对返回内容的开头和字数。该服务能看到章节 ID 和网络地址。下载可用性取决于书源和接口状态。
 
-### 番茄搜索、推荐、榜单与阅读评论（macOS 开发版）
+### 番茄搜索、推荐、榜单与阅读评论
 
 综合搜索按顺序给书目编号。输入完整笔名时，能核实身份的作者会单独显示在最上方。点「查看作品」可浏览作者主页公开的小说，点「更多作品」继续翻页。也可以点书籍详情里的作者链接，或在搜索框粘贴番茄官网的作者主页链接。
 
@@ -80,8 +80,6 @@
 
 ### arXiv 论文与自动归档
 
-以下功能已加入 macOS 开发版，尚未包含在 0.5.38 安装包中。
-
 在「找书」选择「arXiv 论文」，可浏览近期收录的论文，按标题、作者或关键词检索，也可以直接粘贴 arXiv 编号、论文链接或 arXiv DOI。支持学科筛选和按时间排序。打开详情查看摘要，点「下载导入」即可将原版 PDF 保存到书库。
 
 | 找论文 | 默认下载文件夹 |
@@ -94,7 +92,7 @@
 
 ### Z-Library
 
-Z-Library 支持 ISBN 搜索和按格式、语言筛选。首次使用需在「设置 → 书源与下载」（0.5.38 中为「书源账号」）安装本机组件并保存自己的邮箱、密码。组件安装依赖 Node.js 22+、npm、uv 与 Git，密码保存在 App 本地配置文件中。 [zlibrary-mcp](https://github.com/rookslog/zlibrary-mcp)
+Z-Library 支持 ISBN 搜索和按格式、语言筛选。首次使用需在「设置 → 书源与下载」安装本机组件并保存自己的邮箱、密码。组件安装依赖 Node.js 22+、npm、uv 与 Git，密码保存在 App 本地配置文件中。 [zlibrary-mcp](https://github.com/rookslog/zlibrary-mcp)
 
 Z-Library 下载文件暂存在本机缓存目录，导入后清理。MCP 暂存目录需支持硬链接，默认的 macOS 系统缓存目录符合要求。
 
@@ -290,7 +288,7 @@ App 输出目录为 `~/Library/Caches/Page Between/build/`。发布脚本仅打�
 
 页间原创源码采用 [MIT 许可证](LICENSE)。复制或分发时请保留版权和许可声明。第三方代码、字体和其他资源保留各自的授权。
 
-macOS 版直接集成了 `mobi`，含该模块的组合程序按 [GNU GPL v3](docs/licenses/GPL-3.0.txt) 分发。Pandoc 作为独立命令行工具随包提供。各组件的许可、署名和源码获取方式见[第三方声明](THIRD_PARTY_NOTICES.md)。[0.5.38 的源码与许可附件](https://github.com/ruxin123/page-between/releases/tag/v0.5.38)与安装包在同一页面。
+macOS 版直接集成了 `mobi`，含该模块的组合程序按 [GNU GPL v3](docs/licenses/GPL-3.0.txt) 分发。Pandoc 作为独立命令行工具随包提供。各组件的许可、署名和源码获取方式见[第三方声明](THIRD_PARTY_NOTICES.md)。[0.5.39 的源码与许可附件](https://github.com/ruxin123/page-between/releases/tag/v0.5.39)与安装包在同一页面。
 
 ## 更多资料
 

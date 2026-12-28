@@ -6,9 +6,9 @@
 - **macOS 组合程序**　[导入模块](book_import.py)直接调用 GPL-3.0-only 的 `mobi`。含该模块的页间组合程序按 [GNU GPL 第 3 版](docs/licenses/GPL-3.0.txt) 分发，允许依照该协议使用、修改和再分发，不提供担保。单独复用页间原创部分时仍可选用 MIT。
 - **第三方组件**　下列代码、字体、模型、运行时与独立工具保留原许可、版权和署名。分发时请一并提供适用声明。项目许可不授予书籍内容、截图中的第三方材料、商标或外部服务的使用权。
 
-## macOS 0.5.38 的源码与构建
+## macOS 0.5.39 的源码与构建
 
-[发布页](https://github.com/ruxin123/page-between/releases/tag/v0.5.38)提供普通版安装包、页间[对应源码 ZIP](https://github.com/ruxin123/page-between/archive/refs/tags/v0.5.38.zip)以及 `page-between-0.5.38-licenses-and-sources.zip`。附件补充许可原文、依赖版本及下列组件的源码。下载源码无需付费。
+[发布页](https://github.com/ruxin123/page-between/releases/tag/v0.5.39)提供普通版安装包、页间[对应源码 ZIP](https://github.com/ruxin123/page-between/archive/refs/tags/v0.5.39.zip)以及 `page-between-0.5.39-licenses-and-sources.zip`。附件补充许可原文、依赖版本及下列组件的源码。下载源码无需付费。
 
 | 组件 | 随包用途 | 上游与许可 |
 | --- | --- | --- |
@@ -16,7 +16,7 @@
 | Pandoc 2.19.2 | 独立命令行程序，转换文档和公式 | [源码](https://hackage.haskell.org/package/pandoc-2.19.2/pandoc-2.19.2.tar.gz) · [GPL-2.0-or-later 及所列例外](https://github.com/jgm/pandoc/blob/2.19.2/COPYRIGHT) |
 | certifi 2026.11.20 | CA 证书包 | [源码发行包](https://pypi.org/project/certifi/2026.11.20/#files) · [MPL-2.0](https://www.mozilla.org/MPL/2.0/) |
 
-构建 276 对应提交 `b6cb8088f2f1076ff8777b14329b7c711680ee24`。使用源码中的 [Python 依赖](requirements.txt)、[构建依赖](requirements-build.txt)、[构建脚本](scripts/build_app.py)与[打包脚本](scripts/package_release.py)，步骤见[从源码运行](README.md#从源码运行)。解压 GitHub 源码包后若无 Git 索引，可直接克隆仓库并检出标签 `v0.5.38`，构建脚本通过 `git ls-files` 选择资源。
+构建 277 对应标签 [v0.5.39](https://github.com/ruxin123/page-between/tree/v0.5.39)。使用源码中的 [Python 依赖](requirements.txt)、[构建依赖](requirements-build.txt)、[构建脚本](scripts/build_app.py)与[打包脚本](scripts/package_release.py)，步骤见[从源码运行](README.md#从源码运行)。解压 GitHub 源码包后若无 Git 索引，可直接克隆仓库并检出标签 `v0.5.39`，构建脚本通过 `git ls-files` 选择资源。
 
 ## 随仓库分发的资源
 
@@ -39,7 +39,7 @@ Georgia 与系统字体使用操作系统已有字体，不随仓库分发。演
 
 ## macOS 运行时和工具
 
-普通版包含 Python 运行时、下列命令行程序和所需的动态库。可在应用包的 `Contents/Resources/Notices/` 查看声明，随仓库分发的字体和 PDF.js 声明在 `Contents/Resources/assets/`。0.5.38 的补充声明见上方下载附件。
+普通版包含 Python 运行时、下列命令行程序和所需的动态库。可在应用包的 `Contents/Resources/Notices/` 查看声明，随仓库分发的字体和 PDF.js 声明在 `Contents/Resources/assets/`。0.5.39 的补充声明见上方下载附件。
 
 - [CPython 3.12.9](https://www.python.org/downloads/release/python-3129/) 使用 PSF 许可及所附历史条款。[Node.js 22.22.1](https://github.com/nodejs/node/blob/v22.22.1/LICENSE) 使用 MIT 及所含库的独立条款。
 - [Tesseract 5.5.0](https://github.com/tesseract-ocr/tesseract/tree/5.5.0) 与 [tessdata_fast 英语模型](https://github.com/tesseract-ocr/tessdata_fast/tree/4.1.0) 使用 Apache-2.0。Leptonica 采用 BSD-2-Clause，图像及压缩库另有声明。

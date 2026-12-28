@@ -4721,9 +4721,25 @@ const bookSource = createBookSource({
   api, post, toast, refresh: () => poll(true),
   library: () => books.filter(book => book.sourceRef?.startsWith("fanqie:"))
     .map(book => ({ ...book, ref: book.sourceRef, progress: positions[book.id]?.progress })),
-  saveFeed: fanqieFeed => postState({ fanqieFeed }),
 });
-const bookSourceSettings = createBookSourceSettings({ api, post, toast });
+const bookSourceSettings = createBookSourceSettings({ api, post, toast, preferences: bookSource.preferences });
+
+// Count distinct chapters after sustained foreground reading, never the furthest jump.
+let dwellKey, dwellTimer;
+function trackChapter() {
+  const ref = current?.sourceRef, index = location?.index;
+  const key = route === "reader" && readerReady && !reference && !restoringPosition &&
+    !document.hidden && ref?.startsWith("fanqie:") && index ? `${ref}/${index}` : null;
+  if (key === dwellKey) return;
+  clearTimeout(dwellTimer);
+  dwellKey = key;
+  if (key) dwellTimer = setTimeout(() => {
+    trackChapter();
+    if (key === dwellKey) bookSource.reading({ref}, index, current.sourcePending || count(current));
+  }, 10000);
+}
+document.addEventListener("visibilitychange", trackChapter);
+setInterval(trackChapter, 1000);
 window.addEventListener("app-library-refresh", () => poll(true));
 window.addEventListener("app-palm", () => openPalm(current?.id));
 window.addEventListener("native-file-saved", () =>
@@ -5084,7 +5100,6 @@ try {
       .join(" · ") +
     "";
   const state = rawState;
-  bookSource.restoreFeed(state.fanqieFeed);
   globalPrefs = validatePreferences(state.prefs || {});
   bookPrefs = state.bookPrefs || {};
   prefs = globalPrefs;

@@ -1,3 +1,4 @@
+import { createFeedControls, observeFeed } from "./fanqie-controls.mjs";
 import { createSourceTranslation } from "./source-translation.mjs";
 import { createFanqieFeed } from "./fanqie-feed.mjs";
 import { paperFilters, paperRow, paperDetail } from "./papers.mjs";
@@ -44,7 +45,7 @@ export function metadataHTML(detail) {
   return `${metadata}${detail.description ? `<section class="source-description"><h2>${detail.description_truncated ? "简介节选" : "简介"}</h2><p>${esc(detail.description)}</p></section>` : ""}`;
 }
 
-export function createBookSource({ api, post, refresh, library, saveFeed, toast }) {
+export function createBookSource({ api, post, refresh, library, toast }) {
   const page = document.getElementById("book-source-view");
   const rail = document.getElementById("source-navigation");
   const scroller = page.closest(".workspace-main");
@@ -79,6 +80,7 @@ export function createBookSource({ api, post, refresh, library, saveFeed, toast 
           ${boards.map(([key, title]) => `<button type="button" data-board="${key}">${title}</button>`).join("")}
         </div>
         <button type="button" data-rank-expand class="source-refresh" hidden></button>
+        <button type="button" data-feed-prefs class="icon-button" aria-label="推荐偏好" title="推荐偏好" hidden>${icon("settings")}</button>
         <button type="button" data-rank-next class="source-refresh" hidden>${icon("refresh")}<span>换一批</span></button>
       </div>
       <div class="filter-chips source-rank-controls" role="group" aria-label="榜单筛选">
@@ -142,10 +144,13 @@ export function createBookSource({ api, post, refresh, library, saveFeed, toast 
   const feedBoard = () => board === "feed" || board === "premium";
   const inFeed = () => browsing && feedBoard();
   const emptyFeed = () => board === "premium" ? "暂无评分高于 8 分的作品" : "暂无推荐";
+  const feedActive = () => inFeed() && !page.hidden && !document.hidden && !$("[data-catalog]").hidden;
+  const warn = message => toast(message, {kind:"error"});
   const feed = createFanqieFeed({
     request: query => post("/api/book-source/query", { operation: "catalog", provider: "fanqie", ...query }),
     library,
-    save: value => saveFeed(value).catch(() => toast("推荐偏好保存失败", { kind: "error" })),
+    active: feedActive, warn,
+    store: data => post("/api/book-source/feed", data, {keepalive:["seen", "release"].includes(data.op)}),
   });
   const feedEnd = $("[data-feed-end]");
   let feedError = "";
@@ -155,6 +160,7 @@ export function createBookSource({ api, post, refresh, library, saveFeed, toast 
       <div class="feed-actions">
         <button class="icon-button" data-like aria-label="喜欢《${esc(row.title)}》" title="喜欢" aria-pressed="${feed.liked(row.ref)}">${icon("heart")}</button>
         <button class="icon-button" data-hide aria-label="对《${esc(row.title)}》不感兴趣" title="不感兴趣">${icon("dismiss")}</button>
+        <button class="icon-button" data-feed-options aria-label="《${esc(row.title)}》推荐选项" title="推荐选项">${icon("more")}</button>
       </div>
     </div>`;
   }
@@ -172,8 +178,8 @@ export function createBookSource({ api, post, refresh, library, saveFeed, toast 
     next.textContent = feedError ? "重试" : "加载更多";
     if (!next.hidden && !feedError) observer.observe(feedEnd);
   }
-  feedEnd.querySelector("button").onclick = () => loadFeed(true);
-  async function loadFeed(append) {
+  feedEnd.querySelector("button").onclick = () => loadFeed(true, true);
+  async function loadFeed(append, manual = false) {
     const version = ++revision;
     rankNext.hidden = !rows.length;
     rankNext.setAttribute("aria-disabled", "true");
@@ -182,7 +188,7 @@ export function createBookSource({ api, post, refresh, library, saveFeed, toast 
     feedFooter(true);
     status(rows.length ? "" : "正在加载推荐…");
     try {
-      const batch = await feed.next(() => revision === version, board);
+      const batch = await feed.next(() => revision === version, board, manual);
       if (version !== revision) return;
       if (!batch.rows.length) {
         feedError = "暂时没有新推荐";
@@ -192,11 +198,13 @@ export function createBookSource({ api, post, refresh, library, saveFeed, toast 
         results.insertAdjacentHTML("beforeend", batch.rows.map((row, i) => feedEntry(row, rows.length + i)).join(""));
         rows.push(...batch.rows);
       } else if (batch.rows.length || !rows.length) {
+        feed.release(rows);
         rows = batch.rows;
         listScroll = scroller.scrollTop = 0;
         renderRows(emptyFeed());
       }
       status("");
+      if (batch.rows.length) setTimeout(warmFeed, 600);
     } catch (error) {
       if (version !== revision) return;
       if (rows.length) {
@@ -212,10 +220,14 @@ export function createBookSource({ api, post, refresh, library, saveFeed, toast 
       }
     }
   }
+  function warmFeed() {
+    if (feedActive() && !rankNext.hasAttribute("aria-busy")) feed.replenish()?.catch(() => {});
+  }
   function renewFeed() {
     if (!inFeed() || page.hidden || document.hidden || $("[data-catalog]").hidden ||
         rankNext.hasAttribute("aria-busy") || $(".source-results-heading").hasAttribute("data-error")) return;
-    if (feed.due() || rows.some(row => row.expiresAt <= Date.now())) discover();
+    if (rows.some(row => row.expiresAt <= Date.now()) || !rows.length && feed.due()) discover();
+    else if (rows.length) warmFeed();
   }
   setInterval(renewFeed, 60000);
   document.addEventListener("visibilitychange", renewFeed);
@@ -240,6 +252,22 @@ export function createBookSource({ api, post, refresh, library, saveFeed, toast 
   let cursor, submittedQuery, revision = 0, detailRevision = 0, rows = [], selected, listScroll = 0, browsing = false;
   const isArxiv = () => searchForm.elements.provider.value === "arxiv";
   const isFanqie = () => searchForm.elements.provider.value === "fanqie";
+  const observe = observeFeed({root:scroller, container:results, active:feedActive, feed,
+    rowAt:el => rows[Number(el.querySelector("[data-index]")?.dataset.index)]});
+  const controls = createFeedControls({feed, toast, onChange(kind, name) {
+    if (!inFeed()) return;
+    if (kind === "author") {
+      feed.release(rows.filter(row => row.author === name));
+      rows = rows.filter(row => row.author !== name);
+      renderRows(emptyFeed());
+      feedFooter();
+      if (!rows.length) loadFeed(false);
+    } else if (kind === "list") {
+      for (const [i, button] of [...results.querySelectorAll("[data-like]")].entries())
+        button.setAttribute("aria-pressed", String(feed.liked(rows[i].ref)));
+    }
+  }});
+  $("[data-feed-prefs]").onclick = () => controls.preferences();
   const tasks = new Map();
   const busy = task => ["starting", "queued", "downloading", "importing"].includes(task?.status);
   const canOpenImport = task => !!task?.book?.id && !task.bookId &&
@@ -355,7 +383,7 @@ export function createBookSource({ api, post, refresh, library, saveFeed, toast 
     heading.hidden = !message;
     const retry = heading.querySelector("[data-search-retry]");
     retry.hidden = !failed;
-    retry.onclick = () => browsing ? discover() : search();
+    retry.onclick = () => inFeed() ? loadFeed(false, true) : browsing ? discover() : search();
     heading.toggleAttribute("data-error", failed);
     if (sourceWeb) sourceWeb.hidden = !failed || searchForm.elements.provider.value !== "zlibrary";
   };
@@ -440,6 +468,7 @@ export function createBookSource({ api, post, refresh, library, saveFeed, toast 
     expand.hidden = true;
     for (const button of page.querySelectorAll("[data-board]"))
       button.setAttribute("aria-pressed", String(button.dataset.board === board));
+    $("[data-feed-prefs]").hidden = !inFeed();
     $("[data-discovery] .source-rank-controls").hidden = isMall() || inFeed();
     const group = $("[data-rank-group]"), category = $("[data-rank-category]");
     $("[data-discovery]").hidden = false;
@@ -450,10 +479,11 @@ export function createBookSource({ api, post, refresh, library, saveFeed, toast 
     if (!rotating) {
       nextRankOffset = undefined;
       rankNext.hidden = true;
+      feed.release(rows);
       rows = [];
       renderRows("");
     }
-    if (inFeed()) return loadFeed(false);
+    if (inFeed()) return loadFeed(false, rotating);
     const version = ++revision;
     rankNext.setAttribute("aria-disabled", "true");
     rankNext.setAttribute("aria-busy", "true");
@@ -497,6 +527,7 @@ export function createBookSource({ api, post, refresh, library, saveFeed, toast 
       submittedQuery = form.elements.query.value;
     }
     if (isFanqie() && !submittedQuery.trim()) return discover();
+    if (inFeed()) feed.release(rows);
     browsing = false;
     feedFooter();
     $("[data-return-rank]").lastChild.textContent = feedBoard() ? "返回推荐" : "返回榜单";
@@ -675,6 +706,7 @@ export function createBookSource({ api, post, refresh, library, saveFeed, toast 
     }
   }
   function leave() {
+    feed.flush();
     translation.close();
     if (!$("[data-catalog]").hidden) listScroll = scroller.scrollTop;
     detailRevision++;
@@ -683,40 +715,45 @@ export function createBookSource({ api, post, refresh, library, saveFeed, toast 
     for (let i = start; i < rows.length; i++)
       results.children[i].querySelector("[data-index]").dataset.index = i;
   }
-  results.onclick = event => {
-    const action = event.target.closest("[data-like], [data-hide]");
+  results.onclick = async event => {
+    const action = event.target.closest("[data-like], [data-hide], [data-feed-options]");
     if (action && inFeed()) {
       const entry = action.closest(".feed-book");
-      const index = Number(entry.querySelector("[data-index]").dataset.index);
-      const row = rows[index], liked = feed.liked(row.ref);
-      if (action.hasAttribute("data-like")) {
-        feed.record(row, liked ? null : "like");
-        action.setAttribute("aria-pressed", String(!liked));
-      } else {
-        const undo = feed.record(row, "hide");
-        const current = rows;
+      const row = rows[Number(entry.querySelector("[data-index]").dataset.index)];
+      feed.seen(row);
+      if (action.hasAttribute("data-feed-options")) return controls.options(row);
+      action.disabled = true;
+      try {
+        if (action.hasAttribute("data-like")) {
+          await feed.record(row, feed.liked(row.ref) ? null : "like");
+          action.setAttribute("aria-pressed", String(feed.liked(row.ref)));
+          return;
+        }
+        const undo = await feed.record(row, "hide");
+        const index = rows.indexOf(row), current = rows;
+        if (!entry.isConnected || index < 0) return;
         rows.splice(index, 1);
         entry.remove();
         reindexFeed(index);
+        results.children[Math.min(index, rows.length - 1)]?.querySelector("[data-hide]").focus({preventScroll:true});
+        toast("已隐藏这本书", {undo: async () => {
+          try { await undo(); } catch (error) { warn(error.message); return; }
+          if (current !== rows) return;
+          rows.splice(index, 0, row);
+          if (rows.length === 1) renderRows();
+          else {
+            results.insertBefore(entry, results.children[index] || null);
+            reindexFeed(index);
+          }
+          feedFooter();
+        }});
         if (!rows.length) {
           renderRows(emptyFeed());
           feedFooter();
+          loadFeed(false);
         }
-        results.children[Math.min(index, rows.length - 1)]?.querySelector("[data-hide]").focus({preventScroll:true});
-        toast("已减少此类推荐", {undo: () => {
-          undo();
-          current.splice(index, 0, row);
-          if (current !== rows) return;
-          if (rows.length === 1) {
-            renderRows();
-            feedFooter();
-          } else {
-            results.insertBefore(entry, results.children[index] || null);
-            reindexFeed(Math.min(index, rows.length - 1));
-          }
-        }});
-        if (!rows.length) loadFeed(false);
-      }
+      } catch (error) { warn(error.message); }
+      finally { action.disabled = false; }
       return;
     }
     const button = event.target.closest("[data-index]");
@@ -724,6 +761,7 @@ export function createBookSource({ api, post, refresh, library, saveFeed, toast 
     const selection = window.getSelection();
     if (!isFanqie() && !selection?.isCollapsed && button.contains(selection?.anchorNode)) return;
     const row = rows[Number(button.dataset.index)];
+    if (inFeed()) feed.seen(row);
     location.hash = "#/source/book/" + encodeURIComponent(row.ref);
   };
   async function showDetail(ref) {
@@ -743,6 +781,7 @@ export function createBookSource({ api, post, refresh, library, saveFeed, toast 
     }
     const version = ++detailRevision;
     $("[data-catalog]").hidden = true;
+    observe();
     $("[data-detail-page]").hidden = false;
     $("[data-detail]").innerHTML = '<p role="status">正在加载…</p>';
     $("[data-detail-status]").textContent = "";
@@ -755,7 +794,13 @@ export function createBookSource({ api, post, refresh, library, saveFeed, toast 
       const format = (detail.format || row.format || "").toLowerCase();
       const book = { ...row, ...detail };
       recentBooks(book);
-      if (isNovel(book)) feed.record(book, "view");
+      if (isNovel(book)) {
+        feed.seen(row);
+        setTimeout(() => {
+          if (version === detailRevision && !document.hidden && !page.hidden)
+            feed.record(book, "view").catch(error => warn(error.message));
+        }, 2000);
+      }
       const tooLarge = Number(book.size_mb) > 200;
       const canImport = !!supportedFormats?.has(format) && !tooLarge;
       const controls = `<div class="source-acquire"><button data-download data-available="${canImport}" class="primary-button" ${canImport ? "" : "disabled"}>${canImport ? icon("import") + "下载导入" : tooLarge ? "超过 200 MB" : supportedFormats ? "暂不支持此格式" : "暂时无法确认格式"}</button>${!supportedFormats ? '<button data-retry-formats class="secondary-button">重试</button>' : ""}<label ${canImport && !isNovel(book) ? "" : "hidden"}><input type="checkbox" class="ui-switch" role="switch" data-parse ${["pdf", "txt", "djvu"].includes(format) ? "checked" : ""}>文档解析</label></div>`;
@@ -774,6 +819,7 @@ export function createBookSource({ api, post, refresh, library, saveFeed, toast 
   }
   async function download(row) {
     if (busy(tasks.get(row.ref))) return;
+    if (isNovel(row)) feed.reading(row);
     await startDownload({ ref: row.ref, title: row.title, parse: $("[data-parse]").checked });
   }
   async function startDownload(payload) {
@@ -789,7 +835,7 @@ export function createBookSource({ api, post, refresh, library, saveFeed, toast 
     return monitor(task);
   }
   return {
-    focusSearch, leave, restoreFeed: feed.restore,
+    focusSearch, leave, preferences: controls.preferences, reading: feed.reading,
     async update(book) {
       const result = await startDownload({ ref: book.sourceRef, book: book.id });
       if (result?.status === "error") throw new Error(result.error);
@@ -808,6 +854,7 @@ export function createBookSource({ api, post, refresh, library, saveFeed, toast 
       if (isArxiv() && submittedQuery === undefined) search();
       if (isFanqie() && !browsing && !submittedQuery) discover();
       else renewFeed();
+      observe();
       const button = [...$("[data-results]").querySelectorAll("[data-index]")].find(button => rows[Number(button.dataset.index)]?.ref === selected?.ref);
       (button || $("[data-search] input")).focus({ preventScroll: true });
       requestAnimationFrame(() => {

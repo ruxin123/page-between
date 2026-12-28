@@ -5353,6 +5353,24 @@ body[data-theme="night"] .paper-plate { filter:brightness(.79); }
 }
 .feed-book { display:flex; min-width:0; align-items:center; border-bottom:1px solid var(--line); }
 .feed-book .source-result { flex:1; border:0; align-self:stretch; }
+[data-feed-prefs] { margin-left:auto; flex:none; color:var(--secondary); }
+.feed-preferences { width:min(470px, 94vw); }
+.feed-preferences .dialog-heading h2 { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.feed-preferences .dialog-heading button, .feed-decision button { flex:none; }
+.feed-preferences .dialog-body { display:flex; flex-direction:column; padding-block:12px; }
+.feed-explanation { margin:0; padding:6px 0 14px; color:var(--secondary); font-size:14px; }
+.feed-rule, .feed-decision { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px 0; border-top:1px solid var(--line); font-size:14px; }
+.feed-rule span { flex:none; }
+.feed-rule strong { text-align:right; overflow-wrap:anywhere; }
+.feed-rule:hover, .feed-tabs [aria-pressed=true], .feed-decision a:hover { color:var(--accent); }
+.feed-tabs { display:flex; gap:18px; color:var(--secondary); font-size:14px; }
+.feed-tabs button { padding:6px 0 11px; border-bottom:2px solid transparent; }
+.feed-tabs [aria-pressed=true] { border-color:currentColor; font-weight:600; }
+.feed-decisions { overflow:auto; min-height:3em; max-height:55vh; }
+.feed-decision a { color:inherit; text-decoration:none; }
+.feed-decision :is(a,div) { min-width:0; overflow-wrap:anywhere; }
+.feed-decision small { display:block; margin-top:3px; color:var(--secondary); }
+.feed-decision .secondary-button { padding-inline:10px; font-size:13px; }
 .feed-actions { display:grid; gap:5px; margin-left:4px; }
 .feed-actions .icon-button { width:32px; height:32px; color:var(--secondary); }
 .feed-actions .icon-button:hover { color:var(--accent); }
@@ -5366,6 +5384,7 @@ body[data-theme="night"] .paper-plate { filter:brightness(.79); }
 }
 @container catalog (max-width:620px) {
   .source-discovery-title { flex-wrap:wrap; gap:4px; }
+  [data-feed-prefs]:not([hidden]) + .source-refresh { margin-left:8px; }
   .novel-boards { width:100%; gap:7px; justify-content:space-between; }
   .novel-boards button { font-size:clamp(13px,3.3cqw,16px); }
   .source-discovery-title .source-refresh { margin-left:auto; padding:0; min-height:28px; }

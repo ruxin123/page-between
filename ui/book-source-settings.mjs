@@ -1,6 +1,6 @@
 import { escapeHTML, icon, refreshDropdown } from "./shared.mjs";
 
-export function createBookSourceSettings({ api, post, toast }) {
+export function createBookSourceSettings({ api, post, toast, preferences }) {
   const panel = document.getElementById("settings-source");
   let loading = false;
   const sources = [["zlibrary", "Z-Library", "library"], ["fanqie", "番茄小说", "pages"], ["arxiv", "arXiv", "scroll"]];
@@ -131,6 +131,9 @@ export function createBookSourceSettings({ api, post, toast }) {
           <select aria-label="${name} 下载文件夹" data-destination="${id}"></select>
         </div>`).join("")}
       </section>
+      <section class="settings-section setting-row">
+        <h2>番茄推荐</h2><button class="secondary-button" data-feed-preferences>推荐偏好</button>
+      </section>
       <section class="settings-section comment-settings">
         <h2>番茄离线评论</h2>
         <label class="setting-row">显示条数<input name="display" type="number" min="1" step="1" required></label>
@@ -144,6 +147,7 @@ export function createBookSourceSettings({ api, post, toast }) {
         <label class="service-field">密码<input name="password" type="password" maxlength="4096" autocomplete="new-password" placeholder="${config.hasPassword ? "留空沿用原密码" : ""}"></label>
         <div class="service-actions"><button class="primary-button" type="submit">保存设置</button><button class="secondary-button" type="button" data-test ${config.hasPassword ? "" : "disabled"}>测试连接</button><a href="#/source">去找书</a></div></fieldset><p class="service-result" data-result role="status" aria-live="polite"></p></form>
         <div class="source-component" ${config.installed ? "hidden" : ""}><button class="secondary-button" data-install ${config.installed ? "hidden" : ""}>安装搜索组件</button></div>`;
+      panel.querySelector("[data-feed-preferences]").onclick = () => preferences();
       commentSettings(config.comments || { display:20, download:20, showCount:true });
       updateFolders(config.folders || [], config.downloadFolders);
       panel.querySelector(".destinations").onchange = changeFolder;

@@ -219,7 +219,9 @@ def call(payload):
         return fanqie_source.facts(payload.get("refs"))
     if operation == "catalog" and payload.get("provider") == "fanqie":
         return fanqie_catalog.catalog(payload.get("topics"), more=payload.get("more") is True,
-                                       premium=payload.get("premium") is True)
+                                       premium=payload.get("premium") is True,
+                                       cache_only=payload.get("cacheOnly") is True,
+                                       excluded=payload.get("excluded"))
     if operation == "discover" and payload.get("provider") == "fanqie":
         return fanqie_source.discover(payload.get("group", "1"), payload.get("category", ""), payload.get("board", "recommend"), payload.get("offset", 0))
     if operation == "search":

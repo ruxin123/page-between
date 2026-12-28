@@ -145,3 +145,6 @@ __pycache__/
 
 !/local_backup.py
 !/tests/local_backup_test.py
+
+!/fanqie_preferences.py
+!/tests/feed_state_test.py

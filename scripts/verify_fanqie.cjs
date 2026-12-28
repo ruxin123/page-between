@@ -102,6 +102,10 @@ const { webkit, chromium } = require("playwright");
     }
     await page.goto(base + "/#/read/demo-a/1");
     await ready();
+    // Confirm that only a sustained chapter visit advances recommendation depth.
+    const progress = await page.waitForRequest(request => request.url().endsWith("/api/book-source/feed") &&
+      request.postDataJSON().op==="reading", {timeout:15000});
+    assert.deepEqual(progress.postDataJSON().row, {ref,index:1,total:2,tags:[]});
     const geometry = () => frame.locator("#reader-flow").evaluate(el=>[el.scrollWidth,el.textContent,el.parentElement.dataset.pages]);
     const before = await geometry();
     const first = frame.locator('[aria-label^="第 1 段，"]');
@@ -168,6 +172,9 @@ const { webkit, chromium } = require("playwright");
     await ready();
     assert(await find("#chapter-comments").isHidden());
     await page.goto(base + "/#/settings/source");
+    await find("[data-feed-preferences]").click();
+    await find(".feed-preferences[open]").waitFor();
+    await page.keyboard.press("Escape");
     const section = find(".comment-settings");
     for (const [key, value] of [["display", "5"], ["download", "30"]]) {
       const field = section.locator("input[name="+key+"]");

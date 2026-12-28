@@ -58,6 +58,7 @@ import transfer_records
 import local_backup
 import chapter_edit
 import book_source
+import fanqie_preferences
 import book_margins
 import fanqie_source
 import fanqie_offline
@@ -1231,6 +1232,8 @@ class Handler(SimpleHTTPRequestHandler):
                 if route.path.endswith("/cancel"):
                     return self.json(translation.cancel(None, payload.get("id")))
                 return self.json(translation.start(None, payload))
+            if route.path == "/api/book-source/feed":
+                return self.json(fanqie_preferences.call(payload))
             if route.path == "/api/book-source/query":
                 return self.json(book_source.call(payload))
             if route.path == "/api/book-source/dismiss":
@@ -1715,7 +1718,7 @@ def resume_pending_jobs():
 
 def backup_snapshot():
     with MUTEX, ai_tutor.LOCK:
-        return {"library.json": library(), "state.json": load(DATA / "state.json", {}), "ai-conversations.json": ai_tutor.records()}
+        return {"library.json": library(), "state.json": fanqie_preferences.backup_state(load(DATA / "state.json", {})), "ai-conversations.json": ai_tutor.records()}
 
 
 def main():

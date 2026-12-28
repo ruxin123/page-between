@@ -77,7 +77,7 @@ def fetch(url, params=None, *, timeout=15):
         raise ValueError("无法连接番茄书源，请稍后重试。") from None
 
 
-def api_data(url, params):
+def api_data(url, params, *, data_type=dict):
     try:
         payload = fetch(url, params).json()
     except requests.exceptions.JSONDecodeError:
@@ -85,7 +85,7 @@ def api_data(url, params):
     if (
         not isinstance(payload, dict)
         or payload.get("code") != 0
-        or not isinstance(payload.get("data"), dict)
+        or not isinstance(payload.get("data"), data_type)
     ):
         raise ValueError("番茄书源未返回有效数据，请稍后重试。")
     return payload["data"]

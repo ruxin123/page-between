@@ -165,6 +165,9 @@ def verify(app, epubcheck=None, samples=()):
                 )
             library = json.loads(request("/api/library")[2])
             assert len(library["books"]) == 5
+            feed = json.loads(request("/api/book-source/feed", b'{"op":"snapshot"}',
+                                      content_type="application/json")[2])
+            assert feed["version"] == 2 and not feed["history"]
             destinations = json.loads(request("/api/book-source/settings")[2])
             assert [f["name"] for f in destinations["folders"]] == ["书籍", "小说", "论文"]
             assert destinations["downloadFolders"]["arxiv"] == destinations["folders"][2]["id"]

@@ -12,6 +12,8 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import book_import
 import epub_export
+import text_export
+from pypdf import PdfWriter
 import chapter_edit
 from scripts.create_demo import make_epub, make_pdf, make_scan
 from storage import save
@@ -90,6 +92,7 @@ class Export(unittest.TestCase):
             patch.object(book_import, "BOOK_ROOT", self.root / "books"),
             patch.object(epub_export, "BOOK_ROOT", self.root / "books"),
             patch.object(epub_export, "CACHE", self.root / "cache"),
+            patch.object(text_export, "CACHE", self.root / "cache"),
         ]
         for override in self.patches:
             override.start()
@@ -183,6 +186,59 @@ class Export(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "缺少正文或目录资源"):
             epub_export.build(book)
         self.assertEqual(list((self.root / "cache/exports").glob("*")), [])
+
+    def test_txt_uses_spine_text_without_navigation_formatting_or_reader_data(self):
+        source = self.root / "sample.epub"
+        make_epub(source)
+        book = book_import.import_book(source, title="另取的/书名")
+        book["sourcePending"] = 8
+        book["chapters"] = book["chapters"][:3]
+        first, second = [book_import.path_for(ch["url"]) for ch in book["chapters"][1:]]
+        first.write_text(
+            '<html xmlns="http://www.w3.org/1999/xhtml"><head><title>文件标题</title></head>'
+            '<body><nav>目录</nav><h1>第一章</h1><p>　　原<em>文</em> &amp; <b>text</b>。'
+            '<br/>另起一行<img alt="图"/><span hidden="">隐藏</span>。</p>'
+            '<script>脚本</script><style>样式</style><p>山<ruby>水<rt>shuǐ</rt></ruby>之间。</p>'
+            '<pre>  x = 1\n  y = 2</pre></body></html>'
+        )
+        second.write_text("<html><body><p>没有章名的正文。</p></body></html>")
+        result = text_export.build(book)
+        self.assertEqual(result["name"], "另取的_书名.txt")
+        self.assertEqual(
+            (self.root / "cache/exports" / result["id"]).read_text(),
+            "第一章\n　　原文 & text。\n另起一行。\n山水之间。\n  x = 1\n  y = 2\n\n没有章名的正文。",
+        )
+
+    def test_txt_omits_synthetic_title_and_preserves_original_txt_whitespace(self):
+        markdown = self.root / "synthetic.md"
+        markdown.write_text("# 章名\n\n这里是**原文**。")
+        result = text_export.build(book_import.import_book(markdown))
+        self.assertEqual((self.root / "cache/exports" / result["id"]).read_text(), "章名\n这里是原文。")
+        source = self.root / "legacy.txt"
+        text = "第一章 第一节\r\n\r\n　　书中文字。\r\n  第二段\r\n"
+        source.write_bytes(text.encode("gb18030"))
+        book = book_import.import_book(source)
+        book["chapters"][0]["title"] = "自定义标题"
+        result = text_export.build(book)
+        self.assertEqual((self.root / "cache/exports" / result["id"]).read_bytes(), text.encode())
+
+    def test_txt_pdf_uses_only_selected_native_text_and_cleans_up_empty_exports(self):
+        source = self.root / "sample.pdf"
+        make_pdf(source)
+        writer = PdfWriter(clone_from=source)
+        writer.add_blank_page(width=540, height=740)
+        mixed = self.root / "mixed.pdf"
+        writer.write(mixed)
+        book = book_import.import_book(mixed)
+        with self.assertRaisesRegex(ValueError, "没有可导出的文字"):
+            text_export.build(book, [5])
+        self.assertEqual(list((self.root / "cache/exports").iterdir()), [])
+        result = text_export.build(book, [2, 5])
+        self.assertEqual(result["skippedPages"], 1)
+        body = (self.root / "cache/exports" / result["id"]).read_text()
+        self.assertIn("2. A simple relation", body)
+        self.assertNotIn("1. Concepts", body)
+        self.assertNotIn("原 PDF", body)
 
     def test_native_epub_is_preserved_and_text_export_has_real_chapters(self):
         source = self.root / "sample.epub"

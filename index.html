@@ -922,7 +922,7 @@
       <div class="dialog-footer">
         <button id="book-remove" class="danger-button"><i data-icon="trash"></i>删除书籍…</button>
         <div class="dialog-actions">
-          <button id="book-export" class="secondary-button">导出 EPUB…</button>
+          <button id="book-export" class="secondary-button">导出书籍…</button>
           <button id="book-save" class="primary-button">保存设置</button>
         </div>
       </div>
@@ -1034,7 +1034,7 @@
     </dialog>
     <dialog id="export-dialog" class="modal-shell book-dialog" aria-labelledby="export-heading">
       <form method="dialog" class="dialog-heading">
-        <h2 id="export-heading">导出 EPUB</h2>
+        <h2 id="export-heading">导出书籍</h2>
         <button class="icon-button" aria-label="关闭导出">
           <i data-icon="close"></i>
         </button>
@@ -1045,7 +1045,7 @@
           <p id="export-policy" class="setting-note"></p>
           <div id="export-pages-row">
             <label class="dialog-field"
-              >PDF 文件页序<input
+              >PDF 页码范围<input
                 id="export-pages"
                 placeholder="例如 29-34 或 2,5-8"
                 maxlength="2000"
@@ -1061,7 +1061,10 @@
           <p id="export-status" class="setting-note" role="status"></p>
         </div>
         <div class="dialog-footer dialog-footer-end">
-          <button id="export-submit" class="primary-button" type="submit">
+          <button id="export-txt" class="secondary-button" type="submit" value="txt">
+            保存 TXT
+          </button>
+          <button id="export-submit" class="primary-button" type="submit" value="epub">
             保存 EPUB
           </button>
         </div>

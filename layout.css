@@ -2407,6 +2407,12 @@ dialog::backdrop {
 .dialog-field input {
   width: 100%;
 }
+#export-book-title {
+  overflow-wrap: anywhere;
+}
+#export-pages-row .service-actions {
+  margin-top: 10px;
+}
 .book-fields .parse-toggle {
   margin: 0;
   min-height: 28px;

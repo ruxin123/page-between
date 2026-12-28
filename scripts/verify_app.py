@@ -519,6 +519,22 @@ def verify(app, epubcheck=None, samples=()):
             assert search["results"] and all(
                 source["position"]["index"] == 1 for source in search["results"]
             )
+            plain = json.loads(
+                request(
+                    "/api/export/txt",
+                    json.dumps({"book": "demo-a"}).encode(),
+                    content_type="application/json",
+                )[2]
+            )
+            _, headers, body = request(plain["download"])
+            assert plain["name"].endswith(".txt") and headers.get_content_type() == "text/plain"
+            assert headers.get_content_charset() == "utf-8"
+            assert body.decode().startswith("第一章 清晨\n") and b"<html" not in body
+            request(
+                "/api/data/discard-export",
+                json.dumps({"id": plain["id"]}).encode(),
+                content_type="application/json",
+            )
             export = json.loads(
                 request(
                     "/api/export/epub",

@@ -240,7 +240,6 @@ const dataSettings = createDataSettings({ api, post, toast });
 const bookExport = createBookExport({
   post,
   getBook: (id) => books.find((book) => book.id === id),
-  toast,
 });
 const chapterEditor = createChapterEditor({
   post,

@@ -43,6 +43,7 @@
 !/book_recap.py
 !/book_images.py
 !/epub_export.py
+!/text_export.py
 !/library_data.py
 !/library_folders.py
 !/chapter_edit.py

@@ -17,7 +17,7 @@ export function downloadFile(result) {
   }
 }
 
-export function createBookExport({ post, getBook, toast }) {
+export function createBookExport({ post, getBook }) {
   const $ = (id) => document.getElementById(id);
   let book;
   function open(id) {
@@ -31,16 +31,11 @@ export function createBookExport({ post, getBook, toast }) {
     $("export-book-title").textContent = book.title;
     $("export-pages-row").hidden = !pdf;
     $("export-pages").required = pdf;
-    $("export-pages").value = pdf
-      ? formatPages(
-          book.enhancedPages?.length
-            ? book.enhancedPages
-            : Array.from({ length: book.pages }, (_, index) => index + 1),
-        )
-      : "";
+    $("export-pages").value = pdf ? `1-${book.pages}` : "";
+    $("export-known").hidden = !book.enhancedPages?.length;
     $("export-policy").textContent = pdf
-      ? "未解析页保留原图。"
-      : "";
+      ? "TXT 跳过无文字页，EPUB 将未解析页保留为图片。"
+      : book.sourcePending ? "仅导出当前可读的章节。" : "";
     $("export-status").textContent = "";
     $("export-dialog").showModal();
   }
@@ -48,34 +43,31 @@ export function createBookExport({ post, getBook, toast }) {
     if (book) $("export-pages").value = `1-${book.pages}`;
   };
   $("export-known").onclick = () => {
-    if (book?.enhancedPages?.length)
-      $("export-pages").value = formatPages(book.enhancedPages);
-    else toast("这本书尚无精细解析结果，可保留原页或先执行解析。");
+    $("export-pages").value = formatPages(book.enhancedPages);
   };
   $("export-form").onsubmit = async (event) => {
     event.preventDefault();
     if (!book || $("export-submit").disabled) return;
-    const source = book;
-    $("export-submit").disabled = true;
-    $("export-status").textContent =
-      "正在准备 EPUB，可继续阅读，完成后选择保存位置…";
+    const format = event.submitter?.value || "epub";
+    $("export-submit").disabled = $("export-txt").disabled = true;
+    $("export-status").textContent = format === "txt" ? "正在提取正文…" : "正在准备 EPUB…";
     try {
-      const result = await post("/api/export/epub", {
-        book: source.id,
+      const result = await post(`/api/export/${format}`, {
+        book: book.id,
         pages: $("export-pages").value,
       });
       downloadFile(result);
-      $("export-status").textContent = result.fallbackPages.length
-        ? `已准备 EPUB，其中 ${result.fallbackPages.length} 页保留原图。`
-        : result.fallbackObjects
-          ? `EPUB 已准备，其中 ${result.fallbackObjects} 个复杂区块保留原图。`
-          : result.compatibilityUpdated
-            ? "已准备，可保存。"
-            : "已准备，可保存。";
+      $("export-status").textContent = result.skippedPages
+        ? `已跳过 ${result.skippedPages} 个无文字页。`
+        : result.fallbackPages?.length
+          ? `${result.fallbackPages.length} 页保留原图。`
+          : result.fallbackObjects
+            ? `${result.fallbackObjects} 个复杂区块保留原图。`
+            : "";
     } catch (error) {
       $("export-status").textContent = error.message;
     } finally {
-      $("export-submit").disabled = false;
+      $("export-submit").disabled = $("export-txt").disabled = false;
     }
   };
   return { open };

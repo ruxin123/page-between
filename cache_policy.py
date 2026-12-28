@@ -7,7 +7,7 @@ import time
 
 from storage import load
 
-EXPORT_NAME = re.compile(r"[0-9a-f]{32}\.(?:epub|pbbackup|pbtransfer|json|zip|pdf)")
+EXPORT_NAME = re.compile(r"[0-9a-f]{32}\.(?:epub|txt|pbbackup|pbtransfer|json|zip|pdf)")
 
 
 def discard_export(cache, name):

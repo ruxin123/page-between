@@ -45,13 +45,14 @@ from storage import load, save
 import ai_tutor
 import library_folders
 import translation
-from cache_policy import discard_export, prune_exports
+from cache_policy import EXPORT_NAME, discard_export, prune_exports
 import service_settings
 import mineru_api
 import book_index
 import book_recap
 import book_semantic
 import epub_export
+import text_export
 import library_data
 import library_transfer
 import transfer_records
@@ -965,22 +966,21 @@ class Handler(SimpleHTTPRequestHandler):
             if route.path.startswith("/api/downloads/"):
                 prune_exports(CACHE)
                 name = route.path.removeprefix("/api/downloads/")
-                if not re.fullmatch(r"[0-9a-f]{32}\.(?:epub|pbbackup|pbtransfer|json|zip|pdf)", name):
+                if not EXPORT_NAME.fullmatch(name):
                     raise ValueError("导出文件地址无效。")
                 path = CACHE / "exports" / name
                 if not path.is_file():
                     raise ValueError("导出文件已过期，请重新导出。")
                 self.send_response(200)
-                self.send_header(
-                    "Content-Type",
-                    "application/epub+zip"
-                    if name.endswith(".epub")
-                    else "application/pdf" if name.endswith(".pdf") else "application/json" if name.endswith(".json") else "application/zip",
-                )
+                media_type = {
+                    ".epub": "application/epub+zip",
+                    ".pdf": "application/pdf",
+                    ".json": "application/json",
+                    ".txt": "text/plain; charset=utf-8",
+                }.get(path.suffix, "application/zip")
+                self.send_header("Content-Type", media_type)
                 self.send_header("Content-Length", str(path.stat().st_size))
-                self.send_header(
-                    "Content-Disposition", 'attachment; filename="' + name + '"'
-                )
+                self.send_header("Content-Disposition", "attachment" if path.suffix == ".txt" else f'attachment; filename="{name}"')
                 self.end_headers()
                 with path.open("rb") as stream:
                     shutil.copyfileobj(stream, self.wfile)
@@ -1068,7 +1068,7 @@ class Handler(SimpleHTTPRequestHandler):
         if not self.authenticated():
             return self.json({"error": "阅读会话已过期，请重新打开 App。"}, 401)
         route = urlsplit(self.path)
-        if route.path in {"/api/data/backup", "/api/data/transfer/export", "/api/export/epub"}:
+        if route.path in {"/api/data/backup", "/api/data/transfer/export", "/api/export/epub", "/api/export/txt"}:
             with BOOK_ARCHIVES:
                 return self.post_route(route)
         return self.post_route(route)
@@ -1325,7 +1325,7 @@ class Handler(SimpleHTTPRequestHandler):
             if route.path == "/api/data/discard-export":
                 discard_export(CACHE, payload.get("id"))
                 return self.json({"discarded": True})
-            if route.path == "/api/export/epub":
+            if route.path in {"/api/export/epub", "/api/export/txt"}:
                 book = book_for(payload.get("book"))
                 if not book:
                     raise ValueError("找不到这本书。")
@@ -1334,7 +1334,8 @@ class Handler(SimpleHTTPRequestHandler):
                     if book["type"] == "pdf"
                     else None
                 )
-                result = epub_export.build(book, pages)
+                exporter = text_export if route.path == "/api/export/txt" else epub_export
+                result = exporter.build(book, pages)
                 prune_exports(CACHE)
                 return self.json(
                     {**result, "download": "/api/downloads/" + result["id"]}

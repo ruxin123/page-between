@@ -163,6 +163,20 @@ def harvest(db, topics, now, turn, premium, excluded):
     return len(selected)
 
 
+def writer_book(name):
+    """Resolve a pen name through a known work, without refreshing the feed."""
+    if DATABASE.is_file():
+        try:
+            with closing(sqlite3.connect(DATABASE.as_uri() + "?mode=ro", uri=True)) as db:
+                result = db.execute("SELECT id FROM books WHERE body IS NOT NULL "
+                                    "AND json_extract(body, '$.author')=? ORDER BY rowid DESC LIMIT 1",
+                                    (name,)).fetchone()
+                if result:
+                    return source.PREFIX + result[0]
+        except sqlite3.Error:
+            pass
+
+
 def catalog(topics=None, *, more=False, premium=False, cache_only=False, excluded=None):
     excluded = {s.removeprefix(source.PREFIX) for s in excluded if isinstance(s, str)} if isinstance(excluded, list) else set()
     topics = [s for s in topics[:5] if isinstance(s, str)] if isinstance(topics, list) else []

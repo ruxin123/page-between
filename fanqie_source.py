@@ -17,6 +17,7 @@ import requests
 from lxml import etree
 from PIL import Image
 
+from paths import CACHE
 from storage import load, save
 from vendor.fanqie_app import (
     AppApiError,
@@ -164,12 +165,124 @@ def page_state(path, *, rank=False, params=None):
     return state, "dc027189e0ba4cd.woff" in html
 
 
+# The writer-page URL uses the public user ID, not the longer publishing account ID.
+WRITER_ID = re.compile(r"[1-9][0-9]{0,23}")
+WRITERS = CACHE / "fanqie-writers.json"
+WRITER_LOCK = threading.Lock()
+
+
+def writer_names(name, ident=None):
+    """Remember only verified public bylines and their profile links."""
+    if not name or INVALID_TEXT.search(name) or (ident is not None and not WRITER_ID.fullmatch(ident)):
+        return
+    try:
+        with WRITER_LOCK:
+            names = load(WRITERS, {})
+            if ident is None:
+                return names.get(name)
+            if names.get(name) != ident:
+                names[name] = ident
+                save(WRITERS, dict(list(names.items())[-5000:]))
+    except (OSError, ValueError, AttributeError):
+        pass  # The disposable index must not block a book or author page.
+
+
+def writer_text(value):
+    text = title_text(value).translate(FONT_MAP).strip()
+    return "" if INVALID_TEXT.search(text) else text
+
+
+def writer_info(ident, data):
+    name = writer_text(data.get("username") or data.get("name"))
+    if not name or not data.get("author_id"):
+        raise ValueError("未找到这位作者。")
+    writer_names(name, ident)
+    return {"id": ident, "name": name, "avatar": cover_link(data.get("avatar")),
+            "description": writer_text(data.get("description")),
+            "fans": writer_text(data.get("fans_count")) + writer_text(data.get("fans_count_unit"))}
+
+
+def writer_books(ident, cursor=None):
+    if not isinstance(ident, str) or not WRITER_ID.fullmatch(ident):
+        raise ValueError("作者标识无效。")
+    if cursor is not None and (not isinstance(cursor, str) or not re.fullmatch(r"[1-9][0-9]{0,5}", cursor)):
+        raise ValueError("作品页码无效。")
+    index = int(cursor or 0)
+    try:
+        if index:
+            listing = api_data(SITE + "/api/writer/book_list", {"id": ident, "page_index": index})
+        else:
+            state, _ = page_state("/author-page/" + ident, rank=True)
+            info = writer_info(ident, state["author"]["userInfo"])
+            listing = state["author"]["bookListRes"]
+        total = int(listing["total_count"])
+        books = listing["book_list"]
+        if not isinstance(books, list) or total < 0:
+            raise ValueError
+        rows = {}
+        for book in books:
+            if not isinstance(book, dict):
+                continue
+            book_id = str(book.get("book_id"))
+            title = writer_text(book.get("book_name"))
+            if not ID.fullmatch(book_id) or not title:
+                continue
+            size = writer_text(book.get("word_number")).replace(",", "")
+            if re.fullmatch(r"[0-9]{1,10}(?:\.[0-9]{1,4})?", size):
+                size = int(float(size) * (10000 if book.get("word_number_unit") == "万" else 1))
+            rows[book_id] = {
+                "ref": PREFIX + book_id, "title": title, "format": "epub",
+                "category": writer_text(book.get("category")).strip("·").split("·")[0],
+                "cover": cover_link(book.get("thumb_uri")), "words": word_count(size),
+                "serial": serial_status(book.get("creation_status")),
+                "rating": rating_text(book.get("changdu_profile_score")),
+            }
+        if not rows and total > index * 10:
+            raise ValueError
+        result = {"rows": list(rows.values()), "total": total,
+                  "next_cursor": str(index+1) if total > (index+1)*10 else None}
+        if not index:
+            result["author"] = info
+        return result
+    except (KeyError, TypeError, ValueError, AttributeError):
+        raise ValueError("暂时无法读取作者作品，请重试。") from None
+
+
+def lookup_writer(query, ref=None):
+    """Only use an exact, confirmed pen name. A matching title alone is insufficient."""
+    ident = writer_names(query)
+    if not ident and isinstance(ref, str) and ref.startswith(PREFIX) and ID.fullmatch(ref[len(PREFIX):]):
+        try:
+            page = details(ref)
+            if page["author"] == query:
+                ident = page.get("writerId")
+        except ValueError:
+            pass
+    try:
+        if not ident:
+            result = fetch(SITE + "/api/author/search/search_book/v1", {
+                "filter": "127,127,127,127", "query_word": query, "query_type": 0,
+                "page_index": 0, "page_count": 10,
+            }, timeout=4).json()["data"]
+            author = result.get("author_data") or result.get("author_info") or result.get("author") or {}
+            ident = str(author.get("user_id") or author.get("id") or "")
+        if isinstance(ident, str) and WRITER_ID.fullmatch(ident):
+            info = writer_info(ident, api_data(SITE + "/api/writer/info", {"id": ident}))
+            if info["name"] == query:
+                return info
+    except (ValueError, KeyError, TypeError, AttributeError):
+        pass  # Writer lookup is optional and independent of the book results.
+
+
 def search(query, cursor=None):
     link = urlsplit(query) if query.startswith(("https://", "http://")) else None
     if link:
+        writer = re.fullmatch(r"/author-page/([1-9][0-9]{0,23})/?", link.path)
+        if writer and link.netloc in {"fanqienovel.com", "www.fanqienovel.com"}:
+            return writer_books(writer[1])
         match = re.fullmatch(r"/page/([0-9]{15,24})/?", link.path)
         if link.netloc not in {"fanqienovel.com", "www.fanqienovel.com"} or not match:
-            raise ValueError("请输入番茄小说书名、作者或官网作品链接。")
+            raise ValueError("请输入书名、笔名或番茄官网的作品页、作者页链接。")
         return {"rows": [rated_details(PREFIX + match[1])]}
     if len(query) > 100:
         raise ValueError("番茄搜索最多支持 100 个字符。")
@@ -194,6 +307,7 @@ def search(query, cursor=None):
                 "author": title_text(book.get("author")),
                 "format": "epub",
                 "rating": rating_text(book.get("score")),
+                "cover": cover_link(book.get("thumb_url")),
                 "category": title_text(book.get("category")),
                 "serial": serial_status(book.get("creation_status")),
             }
@@ -230,8 +344,11 @@ def details(ref):
             raise ValueError
     except (KeyError, TypeError, ValueError):
         raise ValueError("番茄未返回有效的作品详情。") from None
+    writer_id = str(page.get("authorId") or "")
+    writer_names(author, writer_id)
     return {
         "ref": ref,
+        **({"writerId": writer_id} if WRITER_ID.fullmatch(writer_id) else {}),
         "title": title,
         "author": author if not INVALID_TEXT.search(author) else "",
         "format": "epub",

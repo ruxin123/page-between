@@ -21,16 +21,17 @@ const providers = [
 ];
 const boards = [["feed", "为你推荐"], ["premium", "精品推荐"], ["recommend", "推荐榜"], ["finished", "完本榜"], ["peak", "巅峰榜"], ["1", "新书榜"], ["2", "阅读榜"]];
 const chartFacts = row => ratingBadge(row.rating) + esc(row.audience || wordsLabel(row.words) || serialLabel(row.serial));
-const bookCopy = row => `${sourceCover(row)}
+const bookCopy = (row, search=false) => `${sourceCover(row)}
   <span class="rank-copy"><strong>${esc(row.title)}</strong>
     <small>${esc([row.author, row.category].filter(Boolean).join(" · "))}</small>
-    <small data-novel-facts>${chartFacts(row)}</small>
+    <small data-novel-facts>${search ? novelFacts(row) : chartFacts(row)}</small>
   </span>`;
-const rankEntry = (row, index) => `<button class="source-result ranked-book" data-index="${index}">
+const rankEntry = (row, index, numbered=false) => `<button class="source-result ranked-book" data-index="${index}">
   <span class="rank-number" data-rank="${row.rank}" aria-label="第 ${row.rank} 名">${String(row.rank).padStart(2, "0")}</span>
-  ${bookCopy(row)}
+  ${bookCopy(row, numbered)}
 </button>`;
 
+const searchEntry = (row, i) => rankEntry({...row,rank:i+1}, i, true);
 const choice = (attributes, options) => `<div class="source-choice"><select ${attributes}>${options}</select></div>`;
 
 function metadataText(value) {
@@ -88,9 +89,16 @@ export function createBookSource({ api, post, refresh, library, toast }) {
         ${choice('data-rank-category aria-label="题材"', '<option value="">默认题材</option>')}
       </div>
     </div><button type="button" data-return-rank class="secondary-button" hidden>${icon("back")}返回推荐</button>
+    <div data-writer-hit hidden></div>
     <div class="source-results-heading" hidden><p data-status role="status" aria-live="polite"></p><button type="button" class="secondary-button" data-search-retry hidden>重试</button>${native ? '<button type="button" data-source-web class="secondary-button" hidden>打开书源网页</button>' : ''}</div><div class="source-browser"><div data-results></div></div><button data-more hidden class="secondary-button">更多结果</button>
     <div data-feed-end hidden><span role="status"></span><button class="secondary-button">加载更多</button></div>
-    </div><article data-detail-page class="source-detail-page" hidden><div class="detail-nav">
+    </div><article data-writer-page hidden>
+      <a class="writer-back" href="#/source">${icon("back")}<span>返回搜索结果</span></a>
+      <div data-writer-heading></div>
+      <div class="search-chart" data-writer-list></div>
+      <p role="status" data-writer-status></p>
+      <button class="secondary-button" data-writer-more hidden>更多作品</button>
+    </article><article data-detail-page class="source-detail-page" hidden><div class="detail-nav">
       <a class="source-back" href="#/source">${icon("back")}<span data-source-back>返回搜索结果</span></a>
       <div data-siblings hidden><button class="icon-button" data-step="-1" aria-label="上一个结果">${icon("back")}</button><span></span><button class="icon-button" data-step="1" aria-label="下一个结果">${icon("forward")}</button></div>
     </div><div data-detail></div><p data-detail-status role="status" aria-live="polite"></p></article>`;
@@ -388,18 +396,19 @@ export function createBookSource({ api, post, refresh, library, toast }) {
     if (sourceWeb) sourceWeb.hidden = !failed || searchForm.elements.provider.value !== "zlibrary";
   };
   function rowMarkup(items, empty) {
-    if (browsing && items.length) return items.map(inFeed() ? feedEntry : rankEntry).join("");
+    if (browsing && items.length) return items.map(inFeed() ? feedEntry : (row, i) => rankEntry(row, i)).join("");
     if (isArxiv() && items.length) return items.map(paperRow).join("");
-    return items.length ? items.map((row, index) => isNovel(row)
-      ? `<button class="source-result source-novel" data-index="${index}">${sourceCover(row)}<span class="source-novel-copy"><strong>${esc(row.title)}</strong><small>${esc([row.author, row.category].filter(Boolean).join(" · "))}</small><small data-novel-facts>${novelFacts(row)}</small></span></button>`
-      : `<button class="source-result" data-index="${index}">${sourceCover(row)}<span><strong>${esc(row.title || "未命名")}</strong><small>${esc([row.author, row.publisher, row.year].filter(Boolean).join(" · "))}</small><small>${esc([row.language, row.pages ? row.pages + " 页" : "", row.format?.toUpperCase(), row.size_mb ? row.size_mb + " MB" : ""].filter(Boolean).join(" · "))}</small></span><span>›</span></button>`).join("") : empty ? `<div class="empty-state still-water">${scene("buoy")}${esc(empty)}</div>` : "";
+    if (isFanqie() && items.length) return items.map(searchEntry).join("");
+    return items.length ? items.map((row, index) => `<button class="source-result" data-index="${index}">${sourceCover(row)}<span><strong>${esc(row.title || "未命名")}</strong><small>${esc([row.author, row.publisher, row.year].filter(Boolean).join(" · "))}</small><small>${esc([row.language, row.pages ? row.pages + " 页" : "", row.format?.toUpperCase(), row.size_mb ? row.size_mb + " MB" : ""].filter(Boolean).join(" · "))}</small></span><span>›</span></button>`).join("") : empty ? `<div class="empty-state still-water">${scene("buoy")}${esc(empty)}</div>` : "";
   }
   function renderRows(empty = "未找到书籍", prepared = null) {
     const ranked = browsing && !inFeed() && rows.length > 0;
     results.classList.toggle("novel-feed", inFeed() && rows.length > 0);
     expand.hidden = !ranked;
-    results.classList.toggle("novel-chart", ranked);
-    results.classList.toggle("source-novel-grid", !browsing && isFanqie() && rows.length > 0);
+    const numbered = !browsing && isFanqie() && rows.length > 0;
+    results.classList.toggle("novel-chart", ranked || numbered);
+    results.classList.toggle("search-chart", numbered);
+    if (!ranked) results.style.removeProperty("--rank-rows");
     if (!prepared) {
       results.innerHTML = rowMarkup(rows, empty);
       if (!isFanqie() && !browsing) translation.results(results, rows);
@@ -437,21 +446,23 @@ export function createBookSource({ api, post, refresh, library, toast }) {
     }
     return batch;
   }
-  async function fillFacts(candidates) {
+  async function fillFacts(candidates, list=rows, host=results) {
     const pending = new Map(candidates.filter(row => isNovel(row) && (!row.cover || !row.words || !row.rating)).slice(0, 10).map(row => [row.ref, row]));
     const refs = [...pending.keys()];
     if (!refs.length) return;
     try {
       const data = await post("/api/book-source/query", { operation: "facts", provider: "fanqie", refs });
       for (const fact of data.rows) {
-        const index = rows.findIndex(row => row.ref === fact.ref);
-        const row = rows[index];
+        if (host !== results && list !== writer?.rows) return;
+        if (host === results) list = rows;
+        const index = list.findIndex(row => row.ref === fact.ref);
+        const row = list[index];
         if (!row || pending.get(fact.ref) !== row) continue;
         const previousCover = row.cover;
         Object.assign(row, fact);
-        const card = $(`[data-results] [data-index="${index}"]`);
+        const card = host.querySelector(`[data-index="${index}"]`);
         if (!card) continue;
-        card.querySelector("[data-novel-facts]").innerHTML = browsing ? chartFacts(row) : novelFacts(row);
+        card.querySelector("[data-novel-facts]").innerHTML = browsing && host === results ? chartFacts(row) : novelFacts(row);
         if (row.cover !== previousCover && !card.querySelector("img")) {
           const cover = card.querySelector(".source-cover");
           cover.classList.remove("source-cover-pending");
@@ -460,8 +471,99 @@ export function createBookSource({ api, post, refresh, library, toast }) {
       }
     } catch { /* Optional facts must not block the results. */ }
   }
+  const writerHitBox = $("[data-writer-hit]"), writerPage = $("[data-writer-page]");
+  const writerList = $("[data-writer-list]"), writerMore = $("[data-writer-more]");
+  const writerHref = id => "#/source/writer/" + id;
+  const validWriter = id => /^[1-9][0-9]{0,23}$/.test(id);
+  const writerState = id => ({id, rows:[], scroll:0});
+  let writerHit, writer;
+
+  function byline(info, total) {
+    const avatar = info.avatar ? `<img data-source-cover src="/api/book-source/cover?url=${encodeURIComponent(info.avatar)}" alt="">` : "";
+    const meta = [total == null ? "作者" : total+" 部作品", info.fans && info.fans+" 粉丝"].filter(Boolean);
+    return `<span class="writer-avatar" aria-hidden="true">${esc(Array.from(info.name)[0])}${avatar}</span>
+      <span class="writer-copy"><strong>${esc(info.name)}</strong><small>${esc(meta.join(" · "))}</small>
+      ${info.description ? `<span>${esc(info.description)}</span>` : ""}</span>`;
+  }
+  function setWriterHit(info) {
+    writerHit = info && validWriter(info.id) ? info : null;
+    writerHitBox.hidden = !writerHit;
+    writerHitBox.innerHTML = writerHit ? `<a href="${writerHref(info.id)}" class="writer-hit">
+      ${byline(info)}<span class="writer-link">查看作品${icon("forward")}</span></a>` : "";
+  }
+  async function lookupWriter(query, ref, version) {
+    try {
+      const result = await post("/api/book-source/query", {provider:"fanqie", operation:"writerLookup", query, ref});
+      if ((version !== revision && (browsing || !isFanqie() || submittedQuery?.trim() !== query)) || !result.author) return;
+      const offset = scroller.scrollTop;
+      setWriterHit(result.author);
+      if (!rows.length) results.replaceChildren();
+      if (offset > 0 && writerHitBox.getBoundingClientRect().bottom < scroller.getBoundingClientRect().top &&
+          !page.hidden && !$("[data-catalog]").hidden) scroller.scrollTop = offset + writerHitBox.offsetHeight;
+    } catch { /* Missing author information should not hide book results. */ }
+  }
+  function addWorks(target, data) {
+    target.info = data.author || target.info;
+    target.total = data.total;
+    target.cursor = data.next_cursor;
+    const known = new Set(target.rows.map(row=>row.ref));
+    const added = [];
+    for (const row of data.rows) {
+      if (known.has(row.ref)) continue;
+      known.add(row.ref);
+      added.push({...row, author:target.info.name});
+    }
+    target.rows.push(...added);
+    return added;
+  }
+  function renderWorks(target) {
+    if (writer !== target || writerPage.hidden) return;
+    const {info, total, rows:works, loading, error} = target;
+    $("[data-writer-heading]").innerHTML = info || target.preview ? byline(info || target.preview, total) : "";
+    writerList.innerHTML = works.map((row,i) => searchEntry({...row,author:""}, i)).join("");
+    $("[data-writer-status]").textContent = loading ? "正在加载作品…" : error || (works.length ? "" : "暂无公开作品");
+    writerMore.hidden = loading || (!target.cursor && !error);
+    writerMore.textContent = error ? "重试" : "更多作品";
+  }
+  async function loadWorks(target) {
+    if (target.loading) return;
+    target.loading = true;
+    target.error = "";
+    renderWorks(target);
+    try {
+      const data = await post("/api/book-source/query", {
+        operation:"writerBooks", provider:"fanqie", id:target.id, cursor:target.cursor,
+      });
+      const added = addWorks(target, data);
+      if (target === writer) fillFacts(added, target.rows, writerList);
+    } catch (error) { target.error = error.message; }
+    finally { target.loading = false; renderWorks(target); }
+  }
+  function showWriter(id) {
+    if (!$("[data-catalog]").hidden) listScroll = scroller.scrollTop;
+    $("[data-catalog]").hidden = true;
+    $("[data-detail-page]").hidden = true;
+    writerPage.hidden = false;
+    observe();
+    if (writer?.id !== id) writer = writerState(id);
+    if (!writer.info && writerHit?.id === id) writer.preview = writerHit;
+    $(".writer-back span").textContent = submittedQuery && !submittedQuery.startsWith("http") ? "返回搜索结果" : "返回找书";
+    if (writer.info || writer.loading) renderWorks(writer);
+    else loadWorks(writer);
+    $(".writer-back").focus({preventScroll:true});
+    scroller.scrollTop = writer.scroll;
+  }
+  writerMore.onclick = () => loadWorks(writer);
+  writerList.onclick = event => {
+    const button = event.target.closest("[data-index]");
+    if (!button) return;
+    const row = writer.rows[Number(button.dataset.index)];
+    location.hash = "#/source/book/" + encodeURIComponent(row.ref) + "/writer/" + writer.id;
+  };
+
   async function discover(offset = 0, rotating = false) {
     if (!rotating) listScroll = scroller.scrollTop = 0;
+    setWriterHit(null);
     browsing = true;
     cursor = undefined;
     expanded = false;
@@ -525,6 +627,8 @@ export function createBookSource({ api, post, refresh, library, toast }) {
     if (!more) {
       listScroll = scroller.scrollTop = 0;
       submittedQuery = form.elements.query.value;
+      setWriterHit(null);
+      writer = null;
     }
     if (isFanqie() && !submittedQuery.trim()) return discover();
     if (inFeed()) feed.release(rows);
@@ -560,14 +664,32 @@ export function createBookSource({ api, post, refresh, library, toast }) {
       });
       if (version !== revision) return;
       const empty = isArxiv() ? "未找到论文" : "未找到书籍";
-      const prepared = !more && provider === "fanqie" ? await prepareRows(result.rows, empty) : null;
-      if (version !== revision) return;
+      if (isFanqie() && !more && result.author) {
+        setWriterHit(result.author);
+        if (result.total != null) {
+          writer = writerState(result.author.id);
+          addWorks(writer, result);
+          result.rows = [];
+        }
+      }
       const known = new Set(rows.map(row => row.ref));
       rows = more ? [...rows, ...result.rows.filter(row => !known.has(row.ref))] : result.rows;
       cursor = result.next_cursor;
       $("[data-more]").hidden = !cursor;
-      renderRows(empty, prepared);
-      if (isFanqie()) fillFacts(result.rows);
+      renderRows(writerHit && !rows.length ? "" : empty);
+      if (isFanqie()) {
+        fillFacts(result.rows);
+        const term = submittedQuery.trim();
+        if (result.author && result.total != null) {
+          moreButton.hidden = true;
+          cursor = undefined;
+          location.hash = writerHref(result.author.id);
+          fillFacts(writer.rows, writer.rows, writerList);
+        } else if (!writerHit && !/^https?:/.test(term)) {
+          const match = rows.find(row=>row.author === term) || library().find(row=>row.author === term);
+          if (!more || match) lookupWriter(term, match?.ref, version);
+        }
+      }
       if (isArxiv()) {
         status(rows.length ? `${submittedQuery.trim() ? "检索结果" : "近期收录"} · ${rows.length} 篇　${result.index || "arXiv"}` : "");
       } else status(rows.length && provider === "zlibrary" ? `${rows.length} 个版本` : "");
@@ -654,7 +776,7 @@ export function createBookSource({ api, post, refresh, library, toast }) {
     const wasDetail = $("[data-catalog]").hidden;
     if (!wasDetail) listScroll = scroller.scrollTop;
     catalogs.set(from, {
-      query:query.value, rows, selected, cursor, submittedQuery, listScroll, browsing,
+      query:query.value, rows, selected, cursor, submittedQuery, listScroll, browsing, writerHit, writer,
       nextRankOffset, expanded, status:$("[data-status]").textContent,
       ready: (inFeed() && rows.length > 0) ||
         (!moreButton.disabled && !rankNext.hasAttribute("aria-busy") && !$(".source-results-heading").hasAttribute("data-error")),
@@ -666,6 +788,9 @@ export function createBookSource({ api, post, refresh, library, toast }) {
     query.value = saved?.query || "";
     rows = saved?.rows || [];
     selected = saved?.selected;
+    writer = saved?.writer;
+    setWriterHit(saved?.writerHit);
+    writerPage.hidden = true;
     cursor = saved?.cursor;
     submittedQuery = saved?.submittedQuery;
     listScroll = saved?.listScroll || 0;
@@ -684,7 +809,7 @@ export function createBookSource({ api, post, refresh, library, toast }) {
     $("[data-detail-page]").hidden = true;
     $("[data-catalog]").hidden = false;
     const empty = submittedQuery === undefined && !browsing ? "" : browsing ? "暂无上榜作品" : isArxiv() ? "未找到论文" : "未找到书籍";
-    renderRows(inFeed() ? emptyFeed() : empty);
+    renderRows(inFeed() ? emptyFeed() : writerHit ? "" : empty);
     feedFooter();
     status(saved?.ready ? saved.status : "");
     if (wasDetail) location.hash = "#/source";
@@ -709,6 +834,7 @@ export function createBookSource({ api, post, refresh, library, toast }) {
     feed.flush();
     translation.close();
     if (!$("[data-catalog]").hidden) listScroll = scroller.scrollTop;
+    if (!writerPage.hidden && writer) writer.scroll = scroller.scrollTop;
     detailRevision++;
   }
   function reindexFeed(start) {
@@ -764,20 +890,26 @@ export function createBookSource({ api, post, refresh, library, toast }) {
     if (inFeed()) feed.seen(row);
     location.hash = "#/source/book/" + encodeURIComponent(row.ref);
   };
-  async function showDetail(ref) {
+  async function showDetail(ref, writerId) {
     translation.close();
-    const row = rows.find(row => row.ref === ref) || { ref };
+    const fromWriter = !!writerId && writer?.id === writerId;
+    const list = fromWriter ? writer.rows : rows;
+    if (!writerPage.hidden && writer) writer.scroll = scroller.scrollTop;
+    writerPage.hidden = true;
+    $(".source-back").href = writerId ? writerHref(writerId) : "#/source";
+    $("[data-source-back]").textContent = writerId ? "返回作者作品" : inFeed() ? "返回推荐" : browsing ? "返回榜单" : "返回搜索结果";
+    const row = list.find(row => row.ref === ref) || { ref };
     if (!$("[data-catalog]").hidden && !page.hidden) listScroll = scroller.scrollTop;
     selected = row;
-    const index = rows.indexOf(row);
+    const index = list.indexOf(row);
     const siblings = $("[data-siblings]");
-    const count = browsing && isMall() && !expanded ? Math.min(8,rows.length) : rows.length;
+    const count = !fromWriter && browsing && isMall() && !expanded ? Math.min(8,list.length) : list.length;
     siblings.hidden = index < 0 || index >= count || count < 2;
     siblings.querySelector("span").textContent = `${index + 1} / ${count}`;
     for (const button of siblings.querySelectorAll("[data-step]")) {
       const target = index + Number(button.dataset.step);
       button.disabled = target < 0 || target >= count;
-      button.onclick = () => { location.hash = "#/source/book/" + encodeURIComponent(rows[target].ref); };
+      button.onclick = () => { location.hash = "#/source/book/" + encodeURIComponent(list[target].ref) + (fromWriter ? "/writer/" + writerId : ""); };
     }
     const version = ++detailRevision;
     $("[data-catalog]").hidden = true;
@@ -801,20 +933,23 @@ export function createBookSource({ api, post, refresh, library, toast }) {
             feed.record(book, "view").catch(error => warn(error.message));
         }, 2000);
       }
+      const authorLabel = isNovel(book) && validWriter(book.writerId) && (!writerId || writerId === book.writerId)
+        ? `<a class="writer-name" href="${writerHref(book.writerId)}">${esc(book.author)}</a>`
+        : `<span>${esc(book.author)}</span>`;
       const tooLarge = Number(book.size_mb) > 200;
       const canImport = !!supportedFormats?.has(format) && !tooLarge;
       const controls = `<div class="source-acquire"><button data-download data-available="${canImport}" class="primary-button" ${canImport ? "" : "disabled"}>${canImport ? icon("import") + "下载导入" : tooLarge ? "超过 200 MB" : supportedFormats ? "暂不支持此格式" : "暂时无法确认格式"}</button>${!supportedFormats ? '<button data-retry-formats class="secondary-button">重试</button>' : ""}<label ${canImport && !isNovel(book) ? "" : "hidden"}><input type="checkbox" class="ui-switch" role="switch" data-parse ${["pdf", "txt", "djvu"].includes(format) ? "checked" : ""}>文档解析</label></div>`;
-      $("[data-detail]").innerHTML = ref.startsWith("arxiv:") ? paperDetail(book, controls) : `<div class="source-detail-hero">${sourceCover(book, true)}<div class="source-detail-title"><h1 tabindex="-1">${esc(book.title || "未命名")}</h1>${book.author || (isNovel(book) && book.rating) ? `<p class="source-author">${book.author ? `<span>${esc(book.author)}</span>` : ""}${isNovel(book) ? ratingBadge(book.rating) : ""}</p>` : ""}${controls}</div></div><div class="source-detail-body">${metadataHTML(book)}</div>`;
+      $("[data-detail]").innerHTML = ref.startsWith("arxiv:") ? paperDetail(book, controls) : `<div class="source-detail-hero">${sourceCover(book, true)}<div class="source-detail-title"><h1 tabindex="-1">${esc(book.title || "未命名")}</h1>${book.author || (isNovel(book) && book.rating) ? `<p class="source-author">${book.author ? authorLabel : ""}${isNovel(book) ? ratingBadge(book.rating) : ""}</p>` : ""}${controls}</div></div><div class="source-detail-body">${metadataHTML(book)}</div>`;
       if (!isNovel(book)) translation.detail($("[data-detail]"), book);
       $("[data-download]").onclick = () => canOpenImport(tasks.get(ref)) ? openDownloaded(tasks.get(ref)) : download({ ...book, ref });
       const retry = $("[data-retry-formats]");
-      if (retry) retry.onclick = () => showDetail(ref);
+      if (retry) retry.onclick = () => showDetail(ref, writerId);
       renderTask();
       $("[data-detail] h1").focus({ preventScroll: true });
     } catch (error) {
       if (version !== detailRevision) return;
       $("[data-detail]").innerHTML = `<p role="status">${esc(error.message)}</p><button class="secondary-button">重试</button>`;
-      $("[data-detail] button").onclick = () => showDetail(ref);
+      $("[data-detail] button").onclick = () => showDetail(ref, writerId);
     }
   }
   async function download(row) {
@@ -843,19 +978,23 @@ export function createBookSource({ api, post, refresh, library, toast }) {
     },
     open(parts = []) {
       if (parts[0] === "book" && parts[1]) {
-        try { showDetail(decodeURIComponent(parts[1])); }
+        try { showDetail(decodeURIComponent(parts[1]), parts[2] === "writer" && validWriter(parts[3]) ? parts[3] : null); }
         catch { location.hash = "#/source"; }
         return;
       }
       translation.close();
       detailRevision++;
+      if (parts[0] === "writer" && validWriter(parts[1])) return showWriter(parts[1]);
+      const fromWriter = !writerPage.hidden;
+      if (fromWriter && writer) writer.scroll = scroller.scrollTop;
+      writerPage.hidden = true;
       $("[data-catalog]").hidden = false;
       $("[data-detail-page]").hidden = true;
       if (isArxiv() && submittedQuery === undefined) search();
       if (isFanqie() && !browsing && !submittedQuery) discover();
       else renewFeed();
       observe();
-      const button = [...$("[data-results]").querySelectorAll("[data-index]")].find(button => rows[Number(button.dataset.index)]?.ref === selected?.ref);
+      const button = fromWriter ? writerHitBox.querySelector("a") : [...$("[data-results]").querySelectorAll("[data-index]")].find(button => rows[Number(button.dataset.index)]?.ref === selected?.ref);
       (button || $("[data-search] input")).focus({ preventScroll: true });
       requestAnimationFrame(() => {
         if (page.hidden || $("[data-catalog]").hidden) return;

@@ -455,6 +455,54 @@ class FanqieSource(unittest.TestCase):
             self.assertEqual(response["next_cursor"], "10")
             self.assertEqual(fetch.call_args.args[1]["q"], "旧书名")
 
+    def test_writer_uses_public_profile_id_not_publishing_id(self):
+        profile = "12345678901234"
+        web = {"author_id": BOOK_ID, "username": "示例作家", "fans_count": "32"}
+        with tempfile.TemporaryDirectory() as folder, patch.object(source, "WRITERS", Path(folder)/"names.json"), \
+             patch.object(source, "page_state", return_value=({"page":{
+                 "bookId":BOOK_ID, "bookName":"另一部", "authorName":"示例作家", "chapterTotal":3,
+                 "authorId":profile}}, False)) as page, patch.object(source, "api_data", return_value=web) as api:
+            result = book_source.call({"operation":"writerLookup", "provider":"fanqie",
+                                       "query":"示例作家", "ref":REF})
+            self.assertEqual(result["author"]["id"], profile)
+            self.assertEqual(source.lookup_writer("示例作家")["id"], profile)
+            page.assert_called_once()
+            self.assertEqual(api.call_args.args[1], {"id":profile})
+            api.return_value = {**web, "username":"另一位"}
+            self.assertIsNone(source.lookup_writer("示例作家"))
+
+    def test_writer_links_pagination_and_malformed_rows(self):
+        profile = "9999999999999999"
+        book = dict(book_id=BOOK_ID, book_name="夜行", word_number="3.2", word_number_unit="万",
+                    category="·悬疑·推理", creation_status="0", thumb_uri="https://example.com/file")
+        info = {"username":"作家", "author_id":"1"}
+        state = {"author":{"userInfo":info, "bookListRes":{"book_list":[book]*10, "total_count":11}}}
+        with patch.object(source, "writer_names"), patch.object(source, "page_state", return_value=(state,True)):
+            first = source.search(source.SITE + "/author-page/" + profile + "?from=share")
+        self.assertEqual(first["next_cursor"], "1")
+        self.assertEqual(first["author"]["id"], profile)
+        row, = first["rows"]
+        self.assertEqual((row["ref"],row["category"],row["words"],row["cover"]),(REF,"悬疑",32000,""))
+        self.assertIs(row["serial"], False)
+        with patch.object(source, "api_data", return_value={"book_list":[None,book],"total_count":11}) as api:
+            second = book_source.call({"operation":"writerBooks", "provider":"fanqie","id":profile,"cursor":"1"})
+            self.assertIsNone(second["next_cursor"])
+            self.assertEqual(api.call_args.args[1], {"id":profile,"page_index":1})
+        for ident, cursor in [("../page/1",None),("1",0),("1","-2"),(None,"1")]:
+            with self.assertRaises(ValueError):
+                source.writer_books(ident, cursor)
+        with self.assertRaises(ValueError):
+            source.search("https://example.com/author-page/1234")
+
+    def test_writer_name_only_from_web_and_empty_response(self):
+        with patch.object(source, "writer_names", return_value=None), patch.object(source, "fetch") as fetch, \
+             patch.object(source, "api_data", return_value={"username":"同名","author_id":"321"}):
+            fetch.return_value.json.return_value = {"data":{"author_data":{"user_id":"123"}}}
+            self.assertEqual(source.lookup_writer("同名")["id"], "123")
+            self.assertIsNone(source.lookup_writer("不同名"))
+            fetch.return_value.json.side_effect = ValueError
+            self.assertIsNone(source.lookup_writer("同名"))
+
     def test_discover_defaults_to_recommendations(self):
         with patch.object(source, "discover") as discover:
             book_source.call({"operation": "discover", "provider": "fanqie"})

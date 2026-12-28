@@ -215,6 +215,12 @@ def call(payload):
                                    payload.get("sort", "relevance"))
     if operation == "search" and payload.get("provider") == "fanqie":
         return fanqie_source.search(bounded(payload.get("query"), 500), payload.get("cursor"))
+    if operation == "writerLookup" and payload.get("provider") == "fanqie":
+        name = bounded(payload.get("query"), 100)
+        ref = payload.get("ref") or fanqie_catalog.writer_book(name)
+        return {"author": fanqie_source.lookup_writer(name, ref)}
+    if operation == "writerBooks" and payload.get("provider") == "fanqie":
+        return fanqie_source.writer_books(payload.get("id"), payload.get("cursor"))
     if operation == "facts" and payload.get("provider") == "fanqie":
         return fanqie_source.facts(payload.get("refs"))
     if operation == "catalog" and payload.get("provider") == "fanqie":

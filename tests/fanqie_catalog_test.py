@@ -31,6 +31,14 @@ class RollingCatalog(unittest.TestCase):
         self.clock.return_value = START + int(days * DAY)
         return book_source.call(dict(operation="catalog", provider="fanqie", topics=["科幻末世"], **options))
 
+    def test_writer_lookup_from_cache_does_not_trigger_refresh(self):
+        self.assertIsNone(catalog.writer_book("山水"))
+        self.meta.side_effect = lambda key: {"ref":"fanqie:" + key, "author":"山水"}
+        self.read()
+        self.assertIn(catalog.writer_book("山水"), ["fanqie:" + key for key in ids(0)])
+        self.assertIsNone(catalog.writer_book("山"))
+        self.assertEqual(self.pages.call_count, 3)
+
     def test_local_only_and_excluded_before_metadata(self):
         self.assertEqual(self.read(cacheOnly=True)["rows"], [])
         self.pages.assert_not_called()

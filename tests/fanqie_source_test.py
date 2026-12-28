@@ -289,11 +289,94 @@ class ReaderDownload(unittest.TestCase):
                 for item, text in zip(ids[1:], texts[1:]):
                     self.assertIn(f"<p>{item}</p><p>{'文' * 100}</p>", text)
 
+    def test_empty_content_then_timeout_retries_only_the_content_request(self):
+        item = CHAPTERS[0]["itemId"]
+        preview = reader_page(item, isChapterLock=True, chapterWordNumber="119")
+        empty, complete = Mock(), Mock()
+        empty.json.return_value = {"code": -1, "content": ""}
+        complete.json.return_value = {"code": 0, "content": f"<p>{item}</p><p>{'文' * 100}</p>"}
+        with (
+            patch.object(source, "page_state", return_value=preview) as page,
+            patch.object(source, "fetch", side_effect=[empty, ValueError("超时"), complete]) as fetch,
+            patch.object(source.time, "sleep") as sleep,
+        ):
+            self.assertEqual(source.reader_body(BOOK_ID, item), [item, "文" * 100])
+            page.assert_called_once_with(f"/reader/{item}")
+            self.assertEqual(fetch.call_count, 3)
+            self.assertEqual([call.args[0] for call in sleep.call_args_list], [2, 5])
+
+    def test_shared_content_limit_leaves_official_pages_available(self):
+        from concurrent.futures import ThreadPoolExecutor
+        lock = threading.Lock()
+        release, full = threading.Event(), threading.Event()
+        active = peak = 0
+
+        def alternate(_url, params, **kwargs):
+            nonlocal peak, active
+            with lock:
+                active += 1
+                peak = max(peak, active)
+                if active == 2:
+                    full.set()
+            release.wait(4)
+            with lock:
+                active -= 1
+            result = Mock()
+            result.json.return_value = {"code": 0, "content": f"<p>{params['item_id']}正文</p>"}
+            return result
+
+        def preview(path):
+            item = path.split("/")[-1]
+            return reader_page(item, isChapterLock=item != "direct", chapterWordNumber=str(len(item)))
+
+        with (
+            patch.object(source, "page_state", side_effect=preview),
+            patch.object(source, "fetch", side_effect=alternate),
+            ThreadPoolExecutor(6) as pool,
+        ):
+            ids = [chapter["itemId"] for chapter in CHAPTERS]
+            jobs = [pool.submit(source.reader_body, BOOK_ID, item) for item in ids]
+            try:
+                self.assertTrue(full.wait(2))
+                direct = pool.submit(source.reader_body, BOOK_ID, "direct")
+                self.assertEqual(direct.result(timeout=2), ["direct"])
+            finally:
+                release.set()
+            self.assertEqual([job.result() for job in jobs], [[item + "正文"] for item in ids])
+            self.assertEqual(peak, 2)
+
+    def test_gap_is_revisited_while_later_chapters_keep_downloading(self):
+        items = [str(i) for i in range(32)]
+        calls = []
+        bodies = {}
+
+        def read(_book, item):
+            calls.append(item)
+            return [] if item == "0" and calls.count(item) == 1 else [item]
+
+        with (
+            patch.object(source, "CHAPTERS_PER_BOOK", 1),
+            patch.object(source, "reader_body", side_effect=read),
+        ):
+            source.download_reader(BOOK_ID, items, bodies, Mock(), len(items))
+        self.assertEqual(calls[:3], ["0", "1", "0"])
+        self.assertCountEqual(calls, items + ["0"])
+        self.assertEqual(bodies, {item: [item] for item in items})
+
+    def test_outage_stops_refilling_the_queue(self):
+        with (
+            patch.object(source, "CHAPTERS_PER_BOOK", 1),
+            patch.object(source, "reader_body", return_value=[]) as read,
+        ):
+            source.download_reader(BOOK_ID, [str(i) for i in range(100)], {}, Mock(), 100)
+        self.assertEqual(read.call_count, 3)
+
     def test_rejects_partial_wrong_or_malformed_body(self):
         item = CHAPTERS[0]["itemId"]
         page = reader_page(item, isChapterLock=True, chapterWordNumber="100")
         with (
             patch.object(source, "page_state", return_value=page),
+            patch.object(source.time, "sleep"),
             patch.object(source, "fetch") as fetch,
         ):
             for bad in (

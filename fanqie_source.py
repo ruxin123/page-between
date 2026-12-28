@@ -5,6 +5,7 @@ import json
 import re
 import threading
 import time
+from collections import deque
 from collections.abc import MutableMapping
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from contextlib import closing, nullcontext
@@ -40,7 +41,9 @@ XHTML = "http://www.w3.org/1999/xhtml"
 OPF = {"o": "http://www.idpf.org/2007/opf", "dc": "http://purl.org/dc/elements/1.1/"}
 FACTS = ThreadPoolExecutor(max_workers=4)
 CHAPTERS_PER_BOOK = 8
-CHAPTER_POOL = ThreadPoolExecutor(max_workers=12, thread_name_prefix="fanqie")
+# This service returns HTTP 200 with no body under parallel load. Share its
+# budget between books without serializing reads from the official site.
+CONTENT_SLOTS = threading.BoundedSemaphore(2)
 CDN = re.compile(
     r"p[0-9]+-(?:tt|novel(?:-sign)?|reading-sign)\.(?:byteimg\.com|bytecdn\.cn|fqnovelpic\.com)"
 )
@@ -52,6 +55,11 @@ _connections = threading.local()
 
 def init_download_session():
     _connections.session = requests.Session()
+
+
+CHAPTER_POOL = ThreadPoolExecutor(
+    max_workers=12, thread_name_prefix="fanqie", initializer=init_download_session
+)
 
 
 def _get(url, **kwargs):
@@ -658,9 +666,31 @@ class PaidChapter(ValueError):
     pass
 
 
+def _retry_chapter(request):
+    for delay in (0, 2, 5):
+        if delay:
+            time.sleep(delay)
+        try:
+            result = request()
+        except PaidChapter:
+            raise
+        except (KeyError, TypeError, AttributeError, ValueError):
+            continue
+        if result:
+            return result
+    return None
+
+
 def reader_body(ident, item):
-    state, mapped = page_state(f"/reader/{item}")
-    chapter = state["reader"]["chapterData"]
+    def page():
+        state, mapped = page_state(f"/reader/{item}")
+        chapter = state["reader"]["chapterData"]
+        return (chapter, mapped) if isinstance(chapter, dict) and chapter else None
+
+    result = _retry_chapter(page)
+    if not result:
+        return []
+    chapter, mapped = result
     if chapter.get("bookId") != ident or chapter.get("itemId") != item:
         return []
     if paid(chapter):
@@ -679,10 +709,16 @@ def reader_body(ident, item):
     if chapter.get("isChapterLock") is False and len(preview) >= minimum:
         return body
 
-    # The public API may return bare paragraphs without a title or chapter ID.
-    result = fetch(
-        CHAPTER_API, {"action": "content", "item_id": item}, timeout=25
-    ).json()
+    # Retry only the unavailable source. Reuse the verified preview, and
+    # release the slot during backoff so other chapters can make progress.
+    return _retry_chapter(lambda: _complete_body(item, preview, minimum)) or []
+
+
+def _complete_body(item, preview, minimum):
+    with CONTENT_SLOTS:
+        result = fetch(
+            CHAPTER_API, {"action": "content", "item_id": item}, timeout=25
+        ).json()
     if not isinstance(result, dict) or result.get("code") != 0:
         return []
     raw = title_text(result.get("content")).strip()
@@ -701,25 +737,15 @@ def reader_body(ident, item):
 
 
 def download_reader(ident, items, received, progress, total):
-    def read(item):
-        for delay in (0, 2, 5):
-            if delay:
-                time.sleep(delay)
-            try:
-                body = reader_body(ident, item)
-            except PaidChapter:
-                raise
-            except (KeyError, TypeError, AttributeError, ValueError):
-                continue
-            if body:
-                return body
-        return []
-
     # One shared pool caps aggregate traffic. Only queue a small window per
     # book so a second download can start without waiting for the first book.
-    pending = iter(items[CHAPTERS_PER_BOOK:])
-    active = {CHAPTER_POOL.submit(read, item): item for item in items[:CHAPTERS_PER_BOOK]}
-    failed = False
+    pending = deque(items[CHAPTERS_PER_BOOK:])
+    active = {
+        CHAPTER_POOL.submit(reader_body, ident, item): item
+        for item in items[:CHAPTERS_PER_BOOK]
+    }
+    misses = 0
+    retried = set()
     try:
         while active:
             done, _ = wait(active, timeout=4, return_when=FIRST_COMPLETED)
@@ -730,12 +756,21 @@ def download_reader(ident, items, received, progress, total):
                 item = active.pop(future)
                 body = future.result()
                 if body:
+                    misses = 0
                     received[item] = body
                     progress(len(received), total)
                 else:
-                    failed = True
-            while not failed and len(active) < CHAPTERS_PER_BOOK and (item := next(pending, None)):
-                active[CHAPTER_POOL.submit(read, item)] = item
+                    misses += 1
+                    if item not in retried:
+                        # Revisit the gap after a short window of other chapters,
+                        # so a gap at the start need not wait for the whole book.
+                        retried.add(item)
+                        pending.insert(min(len(pending), CHAPTERS_PER_BOOK), item)
+            # One unavailable chapter must not abort the rest of a long book.
+            # Pause refilling on a run of failures and let in-flight work settle.
+            while misses < 3 and len(active) < CHAPTERS_PER_BOOK and pending:
+                item = pending.popleft()
+                active[CHAPTER_POOL.submit(reader_body, ident, item)] = item
     finally:
         for future in active:
             future.cancel()

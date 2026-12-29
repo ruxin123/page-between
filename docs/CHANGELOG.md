@@ -2,6 +2,14 @@
 
 按构建完成日期记录功能与修复。[GitHub Releases](https://github.com/ruxin123/page-between/releases) 提供对应源码标签、普通版安装包，以及 `SHA256SUMS.txt`。
 
+## 0.5.40 · 2026-12-29
+
+构建 278（前端样式 2.68）。[下载 macOS 普通版](https://github.com/ruxin123/page-between/releases/tag/v0.5.40)
+
+- 在「书籍设置 → 导出书籍」选择「保存 TXT」，按原书顺序保留正文、章名和段落，不附加图片、批注、段评或译文。PDF 可选页码，仅导出原有文字层。
+- 修复番茄小说在正文接口返回空内容时整本下载中断的问题。多本书共用两路第三方正文请求，超时或缺章时单独重试，已保存章节可续传。
+- iPhone 自动化测试按格式等待正文加载。发布标签不再重复触发 iPhone 工作流。
+
 ## 0.5.39 · 2026-12-28
 
 构建 277（前端样式 2.67）。[下载 macOS 普通版](https://github.com/ruxin123/page-between/releases/tag/v0.5.39)

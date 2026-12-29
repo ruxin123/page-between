@@ -2,7 +2,11 @@ name: iPhone build and reading flow
 on:
   workflow_dispatch:
   push:
+    # Tag pushes skip path filtering. Run once on the relevant branch changes.
+    branches: ['**']
     paths:
+      - 'LICENSE'
+      - 'assets/paper-boat.png'
       - 'ios/**'
       - 'library_transfer.py'
       - 'transfer_records.py'

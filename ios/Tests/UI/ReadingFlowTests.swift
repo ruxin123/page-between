@@ -62,7 +62,7 @@ final class ReadingFlowTests: XCTestCase {
         XCTAssertTrue(primary.label.contains("第二章"), "Reference navigation overwrote the main reading location")
         app.buttons["书库"].tap()
         let pdf = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Original scan sample")).firstMatch
-        XCTAssertTrue(pdf.waitForExistence(timeout: 10)); openBook(pdf, in: app)
+        XCTAssertTrue(pdf.waitForExistence(timeout: 10)); openBook(pdf, in: app, pdf: true)
         app.buttons["下一页"].tap()
         XCTAssertTrue(app.staticTexts["第 2 页"].waitForExistence(timeout: 10))
         app.buttons["reader.more"].tap(); app.buttons["对照阅读"].tap()
@@ -75,7 +75,7 @@ final class ReadingFlowTests: XCTestCase {
         XCTAssertTrue(zoom.waitForExistence(timeout: 10)); zoom.adjust(toNormalizedSliderPosition: 0.6)
         app.buttons["完成"].tap(); capture(app, "reference-pdf-reader")
         reference.buttons["关闭对照"].tap(); XCTAssertTrue(primary.label.contains("第 2 页"))
-        app.buttons["书库"].tap(); XCTAssertTrue(pdf.waitForExistence(timeout: 10)); openBook(pdf, in: app)
+        app.buttons["书库"].tap(); XCTAssertTrue(pdf.waitForExistence(timeout: 10)); openBook(pdf, in: app, pdf: true)
         XCTAssertTrue(primary.label.contains("第 2 页"), "Reference PDF changed the stored page")
     }
     @MainActor func testImmersiveSwipeAppearanceAndChapterSearch() throws {
@@ -181,7 +181,7 @@ final class ReadingFlowTests: XCTestCase {
         app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
         app.launch()
         let book = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Original object sample")).firstMatch
-        XCTAssertTrue(book.waitForExistence(timeout: 30), app.debugDescription); openBook(book, in: app)
+        XCTAssertTrue(book.waitForExistence(timeout: 30), app.debugDescription); openBook(book, in: app, pdf: true)
         let formula = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "g(x) = x2")).firstMatch
         XCTAssertTrue(formula.waitForExistence(timeout: 20), app.debugDescription)
         formula.tap()
@@ -293,7 +293,7 @@ final class ReadingFlowTests: XCTestCase {
         app.launch()
         let book = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Original scan sample")).firstMatch
         XCTAssertTrue(book.waitForExistence(timeout: 30), app.debugDescription)
-        openBook(book, in: app)
+        openBook(book, in: app, pdf: true)
         XCTAssertTrue(app.buttons["reader.more"].waitForExistence(timeout: 15))
         app.buttons["reader.more"].tap(); app.buttons["文档处理"].tap()
         XCTAssertTrue(app.buttons["准备整本"].waitForExistence(timeout: 5))
@@ -309,7 +309,7 @@ final class ReadingFlowTests: XCTestCase {
         app.buttons["下一页"].tap()
         XCTAssertTrue(app.staticTexts["第 2 页"].waitForExistence(timeout: 10), app.debugDescription)
         capture(app, "scanned-pdf")
-        app.buttons["书库"].tap(); XCTAssertTrue(book.waitForExistence(timeout: 5)); openBook(book, in: app)
+        app.buttons["书库"].tap(); XCTAssertTrue(book.waitForExistence(timeout: 5)); openBook(book, in: app, pdf: true)
         XCTAssertTrue(app.staticTexts["第 2 页"].waitForExistence(timeout: 15), "Prepared page references changed the stored page number")
         let text = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Read page two")).firstMatch
         XCTAssertTrue(text.waitForExistence(timeout: 15), app.debugDescription)
@@ -387,7 +387,7 @@ final class ReadingFlowTests: XCTestCase {
         }
         XCTFail("Selection menu action is unavailable: " + title + "\n" + app.debugDescription)
     }
-    @MainActor private func openBook(_ book: XCUIElement, in app: XCUIApplication) {
+    @MainActor private func openBook(_ book: XCUIElement, in app: XCUIApplication, pdf: Bool = false) {
         for _ in 0..<8 {
             let center = book.frame.midY
             if center > app.frame.minY + 180 && center < app.frame.maxY - 140 { break }
@@ -398,13 +398,15 @@ final class ReadingFlowTests: XCTestCase {
             else { high.press(forDuration: 0.05, thenDragTo: low) }
         }
         book.tap()
-        let content = app.descendants(matching: .any).matching(identifier: "reader.pdf").firstMatch
-        let navigator = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in content.exists || app.webViews.firstMatch.exists }, object: app)
-        XCTAssertEqual(XCTWaiter.wait(for: [navigator], timeout: 20), .completed, app.debugDescription)
-        if !content.exists { XCTAssertTrue(app.webViews.staticTexts.firstMatch.waitForExistence(timeout: 30), "Reader content has not loaded") }
+        // On cold simulator boots, a single accessibility snapshot can take
+        // 20 seconds. Wait for the actual reader instead of probing both views.
+        let content = pdf
+            ? app.descendants(matching: .any).matching(identifier: "reader.pdf").firstMatch
+            : app.webViews.staticTexts.firstMatch
+        XCTAssertTrue(content.waitForExistence(timeout: 60), "Reader content has not loaded: " + app.debugDescription)
         XCTAssertFalse(app.buttons["目录"].isHittable, "A book should open without toolbars")
         capture(app, "immersive-reader")
-        if content.exists { content.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.9)).tap() }
+        if pdf { content.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.9)).tap() }
         else { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
         XCTAssertTrue(app.buttons["目录"].waitForExistence(timeout: 10), app.debugDescription)
     }

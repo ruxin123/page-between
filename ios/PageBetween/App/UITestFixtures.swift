@@ -6,6 +6,7 @@ import ReadiumZIPFoundation
 enum UITestFixtures {
     @MainActor static func prepare(_ store: LibraryStore) async {
         let environment = ProcessInfo.processInfo.environment
+        if FanqieUITest.mode == "import" { await FanqieUITest.prepare(store) }
         if environment["PAGE_BETWEEN_TRANSFER_UI_TEST"] == "1" {
             do {
                 let folder = FileManager.default.temporaryDirectory.appendingPathComponent("transfer-fixture-" + UUID().uuidString)

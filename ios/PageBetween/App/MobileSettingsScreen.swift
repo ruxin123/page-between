@@ -14,6 +14,7 @@ struct MobileSettingsScreen: View {
         NavigationStack {
             Form {
                 NavigationLink("全局阅读默认") { ReadingDefaultsForm() }
+                FQCommentOptions()
                 Section("AI 答疑") {
                     profile($services.ai, key: $aiKey, service: "ai")
                     Toggle("支持图像输入", isOn: Binding(get: { services.ai.supportsImages == true }, set: { services.ai.supportsImages = $0 }))

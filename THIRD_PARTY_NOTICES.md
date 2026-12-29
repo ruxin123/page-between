@@ -33,7 +33,7 @@
 | Source Serif 4       | [Adobe Source Serif](https://github.com/adobe-fonts/source-serif)         | [SIL OFL](assets/fonts/source-serif-LICENSE.md)                                                                    |
 | 番茄 App 正文读取与字体映射    | [Jees996/fanqie-novel-downloader](https://github.com/Jees996/fanqie-novel-downloader/tree/486f2844b1c5e5e113cb4f0abf46b75e995f0c4f) | [MIT](vendor/fanqie-LICENSE.txt) |
 
-番茄相关代码位于 `vendor/fanqie_app.py` 与 `vendor/fanqie_titles.py`，页间调整了缓存、重试与错误处理。`ReaderHanSerif` 等名称是页面内的 CSS 字体别名，没有修改字体文件中的作者信息。
+番茄相关代码位于 `vendor/fanqie_app.py` 与 `vendor/fanqie_titles.py`，页间调整了缓存、重试与错误处理。iPhone 在 [FanqieFont.swift](ios/PageBetween/Core/FanqieFont.swift) 中沿用网页字体字符映射，随包附上 [MIT 声明](ios/PageBetween/ThirdPartyLicenses/fanqie-LICENSE.txt)。`ReaderHanSerif` 等名称是页面内的 CSS 字体别名，没有修改字体文件中的作者信息。
 
 Georgia 与系统字体使用操作系统已有字体，不随仓库分发。演示的抽象封面、插图、正文与 PDF 由本仓库脚本生成，不来自私人阅读资料。
 

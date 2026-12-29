@@ -30,6 +30,9 @@ public struct MobileBook: Codable, Identifiable, Equatable, Sendable {
     public var transferredPosition: TransferPosition?
     public var transferredAppearance: TransferAppearance?
     public var parseEnabled: Bool?
+    public var fanqieID: String?
+    public var fanqieCategory: String?
+    public var fanqieCount: Int?
     public var shouldPrepare: Bool { parseEnabled ?? ["pdf", "txt"].contains(format) }
 }
 
@@ -105,6 +108,42 @@ public actor LibraryRepository {
         } catch { try? manager.removeItem(at: folder); throw error }
     }
 
+    // Publish a new, contiguous EPUB snapshot without replacing bookmarks or locators.
+    func publishNovel(_ url: URL, id: UUID, source: FQBook, count: Int) throws {
+        let old = catalog.books.first { $0.id == id }
+        guard FQAPI.valid(source.id), count > 0, old == nil || old?.fanqieID == source.id,
+              old?.deletedAt == nil, count > (old?.fanqieCount ?? 0) else { throw LibraryFailure.invalidFile }
+        let hash = try TransferManifest.hash(url)
+        let name = "novel-\(count).epub"
+        var book = old ?? MobileBook(id:id, title:source.title, author:source.author, format:"epub",
+            sourceHash:hash, originalName:name, readingFile:name, importedAt:Date(), parseEnabled:false)
+        let target = try file(book,name:name)
+        try manager.createDirectory(at:target.deletingLastPathComponent(),withIntermediateDirectories:true)
+        if manager.fileExists(atPath:target.path) { try manager.removeItem(at:target) }
+        try manager.moveItem(at:url,to:target)
+        book.originalName = name
+        book.readingFile = name
+        book.sourceHash = hash
+        book.fanqieID = source.id
+        book.fanqieCategory = source.category
+        book.fanqieCount = count
+        if let n = old?.fanqieCount { book.progress *= Double(n) / Double(count) }
+        do {
+            if old != nil { try replace(book) }
+            else { var next = catalog; next.books.append(book); try persist(next) }
+        } catch { try? manager.removeItem(at:target); throw error }
+        if let old, old.originalName.hasPrefix("novel-") { try? manager.removeItem(at:file(old)) }
+    }
+
+    func linkNovel(_ id: UUID, source: String, count: Int) throws {
+        guard var book = catalog.books.first(where: { $0.id == id }), book.format == "epub",
+              book.fanqieID == nil, FQAPI.valid(source), count > 0,
+              !catalog.books.contains(where: { $0.fanqieID == source }) else { return }
+        book.fanqieID = source
+        book.fanqieCount = count
+        try replace(book)
+    }
+
     public func updateMetadata(_ id: UUID, title: String?, author: String?, readingFile: String? = nil) throws {
         guard var book = catalog.books.first(where: { $0.id == id }) else { throw LibraryFailure.missingBook }
         if let title { book.title = title }
@@ -162,8 +201,12 @@ public actor LibraryRepository {
         try replace(book)
     }
 
-    public func saveLocation(_ id: UUID, locator: String, progress: Double, chapter: String) throws {
+    public func saveLocation(_ id: UUID, locator: String, progress: Double, chapter: String, chapterCount: Int? = nil) throws {
         guard var book = catalog.books.first(where: { $0.id == id }) else { throw LibraryFailure.missingBook }
+        var progress = progress
+        if let count = chapterCount, let actual = book.fanqieCount, count > 0, actual > count {
+            progress *= Double(count) / Double(actual)
+        }
         book.locator = locator; book.progress = progress.isFinite ? min(1, max(0, progress)) : 0
         book.chapter = chapter; book.lastOpened = Date(); book.transferredPosition = nil
         try replace(book)

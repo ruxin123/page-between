@@ -108,6 +108,11 @@ struct LibraryScreen: View {
     @State private var search = ""
     @State private var importing = false
     @State private var settings = false
+    private enum Discovery: Int, Identifiable {
+        case browse, downloads
+        var id: Int { rawValue }
+    }
+    @State private var discover: Discovery?
     @State private var backup = false
     @State private var transfer = false
     @State private var transferURL: URL?
@@ -153,6 +158,11 @@ struct LibraryScreen: View {
                                 }.buttonStyle(.plain).contextMenu {
                                     if removed { Button("恢复", systemImage: "arrow.uturn.backward") { Task { await store.remove(book, deleted: false) } } }
                                     else {
+                                        if let id = book.fanqieID {
+                                            let source = FQBook(id:id,title:book.title,author:book.author,category:book.fanqieCategory ?? "")
+                                            Button("更新章节",systemImage:"arrow.clockwise") { store.downloads.start(source); discover = .downloads }
+                                            Button("补齐评论",systemImage:"bubble.left") { store.downloads.start(source,comments:true); discover = .downloads }
+                                        }
                                         if book.format == "pdf" { Button("文档处理", systemImage: "doc.badge.gearshape") { processing = book } }
                                         Button(book.pinned ? "移出常读" : "加入常读", systemImage: "star") { Task { await store.setPinned(book.id, enabled: !book.pinned) } }
                                         Button("删除书籍", systemImage: "trash", role: .destructive) { deleting = book }
@@ -167,6 +177,7 @@ struct LibraryScreen: View {
             .navigationTitle(removed ? "最近删除" : "页间")
             .searchable(text: $search, prompt: "书名、作者")
             .toolbar { ToolbarItemGroup(placement: .topBarTrailing) {
+                Button("找书",systemImage:"books.vertical") { discover = .browse }.accessibilityIdentifier("library.discover")
                 if store.importing { ProgressView() }
                 else { Button("导入", systemImage: "plus") { importing = true } }
                 Menu { Button("书库备份", systemImage: "externaldrive") { backup = true }; Button("设备迁移", systemImage: "arrow.left.arrow.right") { transferURL = nil; transfer = true }; Button(removed ? "返回书库" : "最近删除", systemImage: "trash") { removed.toggle(); pinnedOnly = false; search = "" }; Button("设置", systemImage: "gearshape") { settings = true } } label: { Image(systemName: "ellipsis.circle") }.accessibilityIdentifier("library.more")
@@ -180,6 +191,7 @@ struct LibraryScreen: View {
                     .presentationDragIndicator(.visible)
             }
             .fullScreenCover(item: $selected) { book in ReaderScreen(book: book, store: store) }
+            .sheet(item: $discover) { FanqieScreen(store: store, jobsOnly: $0 == .downloads) }
             .sheet(isPresented: $backup) { MobileBackupScreen(store: store) }
             .sheet(isPresented: $transfer) { TransferScreen(store: store, incoming: transferURL) }
             .sheet(isPresented: $settings) { MobileSettingsScreen() }

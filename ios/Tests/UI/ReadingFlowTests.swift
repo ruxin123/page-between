@@ -2,6 +2,97 @@ import XCTest
 
 final class ReadingFlowTests: XCTestCase {
     override func setUpWithError() throws { continueAfterFailure = false }
+    @MainActor func testFanqieDiscoveryDownloadAndOfflineDiscussion() {
+        let app = XCUIApplication()
+        app.launchEnvironment["PAGE_BETWEEN_FANQIE_TEST"] = "1"
+        app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        app.launch()
+        let discover = app.buttons["library.discover"]
+        XCTAssertTrue(discover.waitForExistence(timeout: 30))
+        discover.tap()
+        let title = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "湖畔来信")).firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 20), app.debugDescription)
+        capture(app, "fanqie-feed")
+        let search = app.searchFields.firstMatch
+        search.tap()
+        search.typeText("River\n")
+        let writer = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "查看作品")).firstMatch
+        XCTAssertTrue(writer.waitForExistence(timeout: 12), app.debugDescription)
+        capture(app, "fanqie-search")
+        writer.tap()
+        XCTAssertTrue(app.navigationBars["River"].waitForExistence(timeout: 10))
+        XCTAssertTrue(title.waitForExistence(timeout: 10))
+        title.tap()
+        let download = app.buttons["下载导入"]
+        XCTAssertTrue(download.waitForExistence(timeout: 10), app.debugDescription)
+        download.tap()
+        let partial = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "2 / 3 章")).firstMatch
+        XCTAssertTrue(partial.waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertTrue(app.buttons["开始阅读"].waitForExistence(timeout: 10))
+        capture(app, "fanqie-partial")
+        app.buttons["暂停"].tap()
+        XCTAssertTrue(app.buttons["继续下载"].waitForExistence(timeout: 10), app.debugDescription)
+        app.buttons["继续下载"].tap()
+        XCTAssertTrue(
+            app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "已完成")).firstMatch.waitForExistence(
+                timeout: 20), app.debugDescription)
+        capture(app, "fanqie-book")
+        app.buttons["开始阅读"].tap()
+        let mark = app.webViews.buttons.matching(NSPredicate(format: "label CONTAINS %@", "段评")).firstMatch
+        XCTAssertTrue(mark.waitForExistence(timeout: 60), app.debugDescription)
+        capture(app, "fanqie-reader")
+        mark.tap()
+        XCTAssertTrue(app.staticTexts["我也想去湖边坐坐。"].waitForExistence(timeout: 10), app.debugDescription)
+        capture(app, "fanqie-thread")
+    }
+    @MainActor func testFanqieFeedbackAndEmptyResults() {
+        let app = XCUIApplication()
+        app.launchEnvironment["PAGE_BETWEEN_FANQIE_TEST"] = "1"
+        app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        app.launch()
+        let discover = app.buttons["library.discover"]
+        XCTAssertTrue(discover.waitForExistence(timeout: 30))
+        discover.tap()
+        let menu = app.buttons["推荐反馈"].firstMatch
+        XCTAssertTrue(menu.waitForExistence(timeout: 20), app.debugDescription)
+        menu.tap()
+        app.buttons["不感兴趣"].tap()
+        XCTAssertTrue(app.staticTexts["暂无新推荐"].waitForExistence(timeout: 10), app.debugDescription)
+        capture(app, "fanqie-empty")
+        app.buttons["推荐与评论"].tap()
+        let undo = app.buttons["撤销"].firstMatch
+        XCTAssertTrue(undo.waitForExistence(timeout: 10), app.debugDescription)
+        capture(app, "fanqie-settings")
+        undo.tap()
+        app.navigationBars["推荐与评论"].buttons.firstMatch.tap()
+        app.buttons["换一批"].tap()
+        XCTAssertTrue(menu.waitForExistence(timeout: 10), app.debugDescription)
+        let search = app.searchFields.firstMatch
+        search.tap()
+        search.typeText("https://fanqienovel.com/page/bad\n")
+        XCTAssertTrue(app.buttons["清空搜索"].firstMatch.waitForExistence(timeout: 12), app.debugDescription)
+        XCTAssertFalse(app.buttons["重试"].exists)
+        capture(app, "fanqie-error")
+    }
+    @MainActor func testFanqieImportedEPUBBackfill() {
+        let app = XCUIApplication()
+        app.launchEnvironment["PAGE_BETWEEN_FANQIE_TEST"] = "import"
+        app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        app.launch()
+        let book = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "旧书来信")).firstMatch
+        XCTAssertTrue(book.waitForExistence(timeout: 30), app.debugDescription)
+        book.press(forDuration: 1.2)
+        let fill = app.buttons["补齐评论"]
+        XCTAssertTrue(fill.waitForExistence(timeout: 10), app.debugDescription)
+        fill.tap()
+        let done = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "已完成")).firstMatch
+        XCTAssertTrue(done.waitForExistence(timeout: 20), app.debugDescription)
+        app.buttons["开始阅读"].firstMatch.tap()
+        let mark = app.webViews.buttons.matching(NSPredicate(format: "label CONTAINS %@", "段评")).firstMatch
+        XCTAssertTrue(mark.waitForExistence(timeout: 60), app.debugDescription)
+        mark.tap()
+        XCTAssertTrue(app.staticTexts["我也想去湖边坐坐。"].waitForExistence(timeout: 10), app.debugDescription)
+    }
     @MainActor func testBackupRestoreReturnsDeletedBook() throws {
         let app = XCUIApplication()
         app.launchEnvironment["PAGE_BETWEEN_UI_TEST"] = "1"

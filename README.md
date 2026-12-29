@@ -20,7 +20,7 @@
 
 安装包自带阅读与本地解析组件。升级时退出应用，用新版替换旧 App，书库与阅读进度保存在应用之外。当前安装包采用 ad-hoc 签名，尚未经过 Apple 公证。已在 Apple Silicon、macOS 27.0.1 上使用。
 
-[iPhone 原生版](ios/README.md)支持 iOS 17 及以上，仍在开发中，目前通过 Xcode 安装。
+[iPhone 原生版](ios/README.md)支持 iOS 17 及以上，目前通过 Xcode 安装。开发版已支持[番茄找书、推荐、边下边读和离线段评](ios/README.md#番茄小说)。
 
 ## 主要功能
 

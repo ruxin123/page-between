@@ -24,6 +24,7 @@ struct AssistantSelection: Identifiable {
     @Published var notice: String?
     @Published var failure: String?
     @Published var selection: AssistantSelection?
+    @Published var discussion: FQDiscussion?
     @Published var lastSelection: AssistantSelection?
     @Published var fontScale = 100.0
     @Published var fontFamily = ""
@@ -36,7 +37,7 @@ struct AssistantSelection: Identifiable {
     @Published var bookmarked = false
     var navigator: Navigator?
     let store: LibraryStore
-    let book: MobileBook
+    @Published private(set) var book: MobileBook
     let isReference: Bool
     private var saveTask: Task<Void, Never>?
     private var loaded = false
@@ -142,6 +143,12 @@ struct AssistantSelection: Identifiable {
         await Task.yield()
         await load()
     }
+    func refreshNovel() async {
+        await flush()
+        guard let latest = store.books.first(where:{ $0.id == book.id }) else { return }
+        book = latest
+        await retry()
+    }
     func retry() async {
         startup?.cancel(); startupRetries = 0
         await reopen()
@@ -230,6 +237,12 @@ struct AssistantSelection: Identifiable {
         return false
     }
     func navigator(_ navigator: EPUBNavigatorViewController, setupUserScripts userContentController: WKUserContentController) {
+        if book.fanqieID != nil, !isReference,
+           let url = Bundle.main.url(forResource:"fanqie",withExtension:"js",subdirectory:"Web"),
+           let script = try? String(contentsOf:url,encoding:.utf8) {
+            userContentController.addScriptMessageHandler(FQBridge(self),contentWorld:.page,name:"pageBetweenComments")
+            userContentController.addUserScript(WKUserScript(source:script,injectionTime:.atDocumentEnd,forMainFrameOnly:false))
+        }
         if let url = Bundle.main.url(forResource: "selection", withExtension: "js", subdirectory: "Web"), let script = try? String(contentsOf: url, encoding: .utf8) {
             userContentController.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentEnd, forMainFrameOnly: false))
         }
@@ -258,7 +271,7 @@ struct AssistantSelection: Identifiable {
     func flush() async {
         guard !isReference else { return }
         guard let locator = navigator?.currentLocation, let raw = try? locator.jsonString() else { return }
-        do { try await store.repository.saveLocation(book.id, locator: raw, progress: progress, chapter: chapter); await store.refresh() }
+        do { try await store.repository.saveLocation(book.id, locator: raw, progress: progress, chapter: chapter, chapterCount: book.fanqieCount); await store.refresh() }
         catch { failure = error.localizedDescription }
     }
     func referenceReader() throws -> MobileReader {
@@ -433,6 +446,9 @@ struct ReaderScreen: View {
                 ToolbarItem(placement: .topBarLeading) { Button("书库", systemImage: "chevron.left") { Task { await reader.flush(); dismiss() } } }
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     if !reader.history.isEmpty { Button("返回原位置", systemImage: "arrow.uturn.backward") { Task { await reader.back() } } }
+                    if reader.book.fanqieID != nil {
+                        FQRefreshButton(reader:reader,store:reader.store)
+                    }
                     Button("目录", systemImage: "list.bullet") { toc = true }
                     Menu {
                         if comparison == nil {
@@ -465,6 +481,7 @@ struct ReaderScreen: View {
             }
             .sheet(isPresented: $toc) { navigationSheet }
             .sheet(isPresented: $appearance) { appearanceSheet }
+            .sheet(item: $reader.discussion) { FQCommentSheet(thread:$0) }
             .sheet(item: $reader.selection) { selection in AssistantScreen(selection: selection, title: reader.book.title, repository: reader.store.repository, openSource: { raw in Task { await reader.goSource(raw) } }) }
             .sheet(isPresented: $conversations) { ConversationHistoryScreen(book: reader.book, repository: reader.store.repository, openSource: { raw in conversations = false; Task { await reader.goSource(raw) } }) }
             .sheet(isPresented: $excerpts) { ExcerptsScreen(book: reader.book, repository: reader.store.repository, openSource: { raw in excerpts = false; Task { await reader.goSource(raw) } }) }
@@ -578,5 +595,16 @@ struct ReaderUnavailable: View {
             Label("暂时无法打开", systemImage: "book.closed")
         } description: { Text(message) }
         actions: { Button("重试") { Task { await retry() } }.buttonStyle(ReaderActionStyle(prominent: true)) }
+    }
+}
+
+private struct FQRefreshButton: View {
+    @ObservedObject var reader: MobileReader
+    @ObservedObject var store: LibraryStore
+    var body: some View {
+        if let current = store.books.first(where:{ $0.id == reader.book.id }),
+           (current.fanqieCount ?? 0) > (reader.book.fanqieCount ?? 0) {
+            Button("载入新章节", systemImage:"arrow.clockwise") { Task { await reader.refreshNovel() } }
+        }
     }
 }

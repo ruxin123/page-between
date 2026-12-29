@@ -7,6 +7,8 @@ on:
     paths:
       - 'LICENSE'
       - 'assets/paper-boat.png'
+      - 'ui/fanqie-engine.mjs'
+      - 'ui/fanqie-pool.mjs'
       - 'ios/**'
       - 'library_transfer.py'
       - 'transfer_records.py'
@@ -77,7 +79,7 @@ jobs:
           import os
           from pathlib import Path
           app = Path(os.environ['RUNNER_TEMP']) / 'DerivedData/Build/Products/Debug-iphonesimulator/PageBetween.app'
-          for name in ['PageBetween', 'Info.plist', 'Web/markdown.html', 'Web/markdown.js', 'Web/selection.js', 'Web/vendor/katex.min.js', 'Web/vendor/marked.umd.js', 'Web/vendor/purify.min.js', 'PrivacyInfo.xcprivacy']:
+          for name in ['PageBetween', 'Info.plist', 'fanqie-engine.mjs', 'fanqie-pool.mjs', 'Web/fanqie.js', 'Web/markdown.html', 'Web/markdown.js', 'Web/selection.js', 'Web/vendor/katex.min.js', 'Web/vendor/marked.umd.js', 'Web/vendor/purify.min.js', 'PrivacyInfo.xcprivacy']:
               assert (app / name).is_file(), 'Missing packaged resource: ' + name
           assert len(list((app / 'Web/vendor/fonts').glob('*.woff2'))) > 10
           PY

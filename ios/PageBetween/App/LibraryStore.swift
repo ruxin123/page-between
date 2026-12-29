@@ -9,6 +9,12 @@ import ReadiumZIPFoundation
     @Published var importing = false
     @Published var importDraft: ImportDraft?
     @Published var incomingTransfer: URL?
+    #if DEBUG
+    let fanqie = FanqieUITest.enabled ? FanqieUITest.source : FQAPI.shared
+    #else
+    let fanqie = FQAPI.shared
+    #endif
+    lazy var downloads = FQDownloads(self,api:fanqie)
     let repository: LibraryRepository
     let preparation: PDFPreparationStore
     private let retriever: AssetRetriever
@@ -16,7 +22,10 @@ import ReadiumZIPFoundation
     private var importTask: Task<Void, Never>?
 
     init() throws {
-        let root = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true).appendingPathComponent("PageBetween", isDirectory: true)
+        var root = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true).appendingPathComponent("PageBetween", isDirectory: true)
+        #if DEBUG
+        if FanqieUITest.enabled { root = FileManager.default.temporaryDirectory.appendingPathComponent("fanqie-"+FanqieUITest.id) }
+        #endif
         repository = try LibraryRepository(root: root)
         preparation = PDFPreparationStore(repository: repository)
         let http = DefaultHTTPClient()
@@ -27,7 +36,9 @@ import ReadiumZIPFoundation
     func refresh() async { books = await repository.books(includingDeleted: true) }
 
     func open(_ book: MobileBook) async throws -> Publication {
-        let url = try await repository.file(book)
+        var current = book
+        if book.fanqieID != nil, let latest = await repository.books().first(where: { $0.id == book.id }) { current = latest }
+        let url = try await repository.file(current)
         let asset = try await retriever.retrieve(url: url.anyURL.absoluteURL!).get()
         return try await opener.open(asset: asset, allowUserInteraction: false).get()
     }
@@ -84,6 +95,14 @@ import ReadiumZIPFoundation
                 let author = publication.metadata.authors.map(\.name).joined(separator: "、")
                 try await repository.updateMetadata(book.id, title: publication.metadata.title,
                     author: author.isEmpty ? nil : author, readingFile: book.readingFile)
+                if book.format == "epub", book.fanqieID == nil,
+                   let source = FQAPI.source(identifier: publication.metadata.identifier, paths: publication.readingOrder.map(\.href)) {
+                    let files = FQFiles(repository.root, book.id)
+                    let list = source.items.map { FQChapter(id:$0,title:"") }
+                    if (try? files.save(list, "directory.json")) != nil {
+                        try? await repository.linkNovel(book.id, source:source.id, count:list.count)
+                    }
+                }
             } catch {
                 let failure = error.localizedDescription
                 if let newImport { try? await repository.discardFailedImport(newImport) }
@@ -111,6 +130,7 @@ import ReadiumZIPFoundation
     }
 
     func remove(_ book: MobileBook, deleted: Bool) async {
+        if deleted, let source = book.fanqieID { downloads.pause(source) }
         do { try await repository.markDeleted(book.id, deleted: deleted); await refresh() }
         catch { self.error = error.localizedDescription }
     }
